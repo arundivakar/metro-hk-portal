@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { PackagePlus, Plus, Pencil, Trash2, ArrowLeftRight, Calendar, Warehouse, FileText, MessageSquare, Check, Package } from 'lucide-react';
 import Layout from '../components/layout/Layout';
-import { Card, CardHeader, CardBody } from '../components/ui/Card';
+import { Card, CardHeader, CardBody, CardFooter } from '../components/ui/Card';
 import DataTable from '../components/ui/DataTable';
 import Modal from '../components/ui/Modal';
 import Button from '../components/ui/Button';
@@ -650,16 +650,60 @@ export default function StockReceived() {
         </div>
       )}
 
-      <Card>
-        <CardHeader title="Stock Received Log" icon={<PackagePlus size={16} />} subtitle={`${tableData.length} records`} />
+      <Card className="stock-received-card">
+        <CardHeader
+          title={
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+              <span>Stock Received Log</span>
+              <span
+                style={{
+                  fontSize: 'var(--font-size-xs)',
+                  fontWeight: 500,
+                  color: 'var(--color-primary-700)',
+                  background: 'var(--color-primary-50)',
+                  border: '1px solid var(--color-primary-100)',
+                  padding: '2px 8px',
+                  borderRadius: 'var(--radius-full)',
+                  lineHeight: 1.4,
+                  letterSpacing: 'normal',
+                }}
+              >
+                {tableData.length} records
+              </span>
+            </span>
+          }
+          icon={<PackagePlus size={16} />}
+        />
         <DataTable
           columns={columns}
           data={tableData}
           isLoading={isLoading}
+          maxHeight={role === ROLES.ALS ? 'calc(100dvh - 250px)' : 'calc(100dvh - 195px)'}
           emptyTitle="No stock received records"
           emptyDesc="Stock received entries will appear here once added."
           emptyIcon={<PackagePlus size={28} />}
         />
+        {!isLoading && tableData.length > 0 && (
+          <CardFooter style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            padding: '8px 16px',
+            fontSize: 'var(--font-size-xs)',
+            color: 'var(--color-gray-600)',
+            background: 'var(--color-gray-50)',
+            borderTop: '1px solid var(--color-gray-200)',
+          }}>
+            <span style={{ fontWeight: 500 }}>
+              Showing <strong>{tableData.length}</strong> {tableData.length === 1 ? 'record' : 'records'}
+            </span>
+            {tableData.length > 10 && (
+              <span style={{ color: 'var(--color-primary-600)', fontWeight: 500, fontSize: '11px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                <span>↕</span> Scroll table to view all entries
+              </span>
+            )}
+          </CardFooter>
+        )}
       </Card>
 
       {/* Add Stock Received Multi-Item Batch Modal */}

@@ -288,6 +288,45 @@
 }
 .table-wrapper-full { max-height: none; }
 
+/* ── Stock Received Specific: Distinct, Visible Table Scrollbar ── */
+.stock-received-card .table-wrapper,
+.table-wrapper.table-scrollbar-visible {
+  scrollbar-width: thin;
+  scrollbar-color: #507675 var(--color-gray-100);
+}
+
+.stock-received-card .table-wrapper::-webkit-scrollbar,
+.table-wrapper.table-scrollbar-visible::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.stock-received-card .table-wrapper::-webkit-scrollbar-track,
+.table-wrapper.table-scrollbar-visible::-webkit-scrollbar-track {
+  background: var(--color-gray-100);
+  border-left: 1px solid var(--color-gray-200);
+  border-radius: 0 0 var(--radius-md) 0;
+}
+
+.stock-received-card .table-wrapper::-webkit-scrollbar-thumb,
+.table-wrapper.table-scrollbar-visible::-webkit-scrollbar-thumb {
+  background: #507675; /* Contrasting portal teal-slate */
+  border-radius: var(--radius-full);
+  border: 2px solid var(--color-gray-100); /* clean inset pill appearance */
+  min-height: 36px;
+  transition: background var(--transition-fast);
+}
+
+.stock-received-card .table-wrapper::-webkit-scrollbar-thumb:hover,
+.table-wrapper.table-scrollbar-visible::-webkit-scrollbar-thumb:hover {
+  background: var(--color-primary-600);
+}
+
+.stock-received-card .table-wrapper::-webkit-scrollbar-thumb:active,
+.table-wrapper.table-scrollbar-visible::-webkit-scrollbar-thumb:active {
+  background: var(--color-primary-700);
+}
+
 .data-table {
   width: 100%;
   border-collapse: collapse;

@@ -18,6 +18,8 @@ export default function DataTable({
   onRowClick,
   className = '',
   stickyHeader = true,
+  maxHeight,
+  style = {},
   footer,
 }) {
   const [sortKey, setSortKey] = useState(null);
@@ -64,7 +66,15 @@ export default function DataTable({
   return (
     <div
       className={`table-wrapper ${className}`}
-      style={stickyHeader ? { maxHeight: '65vh', overflowY: 'auto' } : {}}
+      style={{
+        ...(stickyHeader
+          ? {
+              maxHeight: maxHeight || '65vh',
+              overflowY: 'auto',
+            }
+          : {}),
+        ...style,
+      }}
     >
       <table className="data-table">
         <thead>
