@@ -26,6 +26,7 @@ import DataInitialization from './pages/DataInitialization';
 import BusinessContinuity from './pages/BusinessContinuity';
 import ISTAudit from './pages/ISTAudit';
 import ItemConsumptionAnalysis from './pages/ItemConsumptionAnalysis';
+import ItemStockHistory from './pages/ItemStockHistory';
 
 // Styles
 import './styles/index.css';
@@ -94,6 +95,14 @@ export default function App() {
           element={
             <ProtectedRoute>
               <ItemConsumptionAnalysis />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/inventory/stock-history/:itemId"
+          element={
+            <ProtectedRoute allowedRoles={[ROLES.SC]}>
+              <ItemStockHistory />
             </ProtectedRoute>
           }
         />

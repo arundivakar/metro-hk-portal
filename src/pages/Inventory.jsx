@@ -256,22 +256,33 @@ export default function Inventory() {
       key: 'item_name',
       label: 'Item Name',
       sortable: true,
-      render: (v, row) => (
-        <Link
-          to={`/inventory/analysis/${row.item_id}`}
-          style={{
-            color: 'var(--color-primary-700, #0f766e)',
-            fontWeight: 600,
-            textDecoration: 'none',
-            display: 'inline-block',
-          }}
-          onMouseEnter={(e) => { e.currentTarget.style.textDecoration = 'underline'; }}
-          onMouseLeave={(e) => { e.currentTarget.style.textDecoration = 'none'; }}
-          title="Click to view Item Consumption Analysis across all 25 stations"
-        >
-          {v}
-        </Link>
-      ),
+      render: (v, row) => {
+        const isSC = role === ROLES.SC;
+        return (
+          <Link
+            to={
+              isSC
+                ? `/inventory/stock-history/${row.item_id}`
+                : `/inventory/analysis/${row.item_id}`
+            }
+            style={{
+              color: 'var(--color-primary-700, #0f766e)',
+              fontWeight: 600,
+              textDecoration: 'none',
+              display: 'inline-block',
+            }}
+            onMouseEnter={(e) => { e.currentTarget.style.textDecoration = 'underline'; }}
+            onMouseLeave={(e) => { e.currentTarget.style.textDecoration = 'none'; }}
+            title={
+              isSC
+                ? 'Click to view monthly Stock Movement History for your station'
+                : 'Click to view Item Consumption Analysis across all 25 stations'
+            }
+          >
+            {v}
+          </Link>
+        );
+      },
     },
     { key: 'tender_year', label: 'Tender Year' },
     { key: 'brand_name', label: 'Brand Name' },
