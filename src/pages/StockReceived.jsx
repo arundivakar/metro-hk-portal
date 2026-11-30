@@ -959,17 +959,22 @@ export default function StockReceived() {
                   </div>
 
                   {/* Item selection */}
-                  <div>
+                  <div style={{ minWidth: 0 }}>
                     <SearchableSelect
-                      options={items.map((i) => ({
-                        value: i.id,
-                        label: i.name,
-                        sublabel: i.rate_master?.tender_year ? `Tender: ${i.rate_master.tender_year}` : null
-                      }))}
+                      options={items.map((i) => {
+                        const brandName = i.rate_master?.brand?.trim() || 'Not specified';
+                        const tenderYear = i.rate_master?.tender_year?.trim() || 'Not specified';
+                        return {
+                          value: i.id,
+                          label: i.name,
+                          sublabel: `Brand: ${brandName} | Tender: ${tenderYear}`,
+                        };
+                      })}
                       value={row.item_id}
                       onChange={(val) => handleBatchItemChange(row.id, val)}
                       onOpenChange={(isOpen) => setActiveDropdownRowId(isOpen ? row.id : null)}
                       placeholder="Search & select item..."
+                      showSelectedSublabel
                       required
                     />
                   </div>

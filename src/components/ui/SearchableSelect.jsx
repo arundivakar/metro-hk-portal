@@ -10,7 +10,8 @@ export default function SearchableSelect({
   onOpenChange,
   placeholder = 'Select an option...',
   disabled = false,
-  required = false
+  required = false,
+  showSelectedSublabel = false,
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
@@ -170,11 +171,31 @@ export default function SearchableSelect({
 
       <div
         ref={triggerRef}
-        className={`searchable-select-trigger ${isOpen ? 'open' : ''} form-control`}
+        className={`searchable-select-trigger ${isOpen ? 'open' : ''} ${
+          showSelectedSublabel && selectedOption?.sublabel ? 'has-selected-sublabel' : ''
+        } form-control`}
         onClick={handleToggle}
+        title={
+          selectedOption
+            ? showSelectedSublabel && selectedOption.sublabel
+              ? `${selectedOption.label} — ${selectedOption.sublabel}`
+              : selectedOption.label
+            : undefined
+        }
       >
         <span className="searchable-select-value">
-          {selectedOption ? selectedOption.label : <span className="placeholder">{placeholder}</span>}
+          {selectedOption ? (
+            showSelectedSublabel && selectedOption.sublabel ? (
+              <span className="searchable-select-selected">
+                <span className="searchable-select-selected-label">{selectedOption.label}</span>
+                <span className="searchable-select-selected-sublabel">{selectedOption.sublabel}</span>
+              </span>
+            ) : (
+              selectedOption.label
+            )
+          ) : (
+            <span className="placeholder">{placeholder}</span>
+          )}
         </span>
         <ChevronDown size={16} className="searchable-select-icon" />
       </div>
