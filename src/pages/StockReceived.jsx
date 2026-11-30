@@ -114,7 +114,7 @@ export default function StockReceived() {
         const endDate = `${year}-${month}-${String(lastDay).padStart(2, '0')}`;
 
         let logsQuery = supabase.from('stock_received')
-          .select('*, inventory_items(name,unit,rate_master(nos_per_kg)), stations!station_id(code,name), users_profile(full_name)')
+          .select('*, inventory_items(name,unit,rate_master(nos_per_kg,brand,tender_year)), stations!station_id(code,name), users_profile(full_name)')
           .gte('received_date', startDate)
           .lte('received_date', endDate)
           .order('received_date', { ascending: false })
@@ -547,19 +547,27 @@ export default function StockReceived() {
 
   const columns = [
     ...(role === ROLES.ALS ? [{ key: 'station', label: 'Station', render: (_, row) => row.stations?.code ?? '—' }] : []),
-    { key: 'received_date', label: 'Date', sortable: true, render: (v) => formatDate(v) },
-    { key: 'item', label: 'Item', render: (_, row) => row.inventory_items?.name ?? '—' },
+    { key: 'received_date', label: 'Date', sortable: true, render: (v) => <span style={{ whiteSpace: 'nowrap' }}>{formatDate(v)}</span> },
+    { key: 'item', label: 'Item', render: (_, row) => {
+      const itemName = row.inventory_items?.name ?? '—';
+      const brand = row.inventory_items?.rate_master?.brand?.trim() || 'Not specified';
+      const tender = row.inventory_items?.rate_master?.tender_year?.trim() || 'Not specified';
+      return (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: '180px' }}>
+          <span style={{ fontWeight: 600, color: 'var(--color-gray-900)', lineHeight: 1.3 }}>
+            {itemName}
+          </span>
+          <span style={{ fontSize: 'var(--font-size-xs)', color: 'var(--color-gray-500)', lineHeight: 1.3 }}>
+            Brand: {brand} | Tender: {tender}
+          </span>
+        </div>
+      );
+    }},
     { key: 'quantity', label: 'Qty Received', render: (_, row) => {
       const dispUnit = getDisplayUnit(row.inventory_items?.unit || 'Nos');
       const dispVal = toDisplayValue(row.quantity, row.inventory_items?.unit || 'Nos');
-      return dispUnit === 'Nos' ? `${Math.round(dispVal)} Nos` : `${dispVal.toFixed(2)} ${dispUnit}`;
-    }},
-    { key: 'unit_rate', label: 'Unit Rate', render: (v) => v ? `₹${Number(v).toFixed(2)}` : '—' },
-    { key: 'total_value', label: 'Total Value', render: (_, row) => {
-      if (!row.unit_rate) return '—';
-      const nosPerKg = row.inventory_items?.rate_master?.nos_per_kg || null;
-      const billingQty = toBillingQty(row.quantity, row.inventory_items?.unit || 'Nos', nosPerKg);
-      return `₹${(billingQty * row.unit_rate).toFixed(2)}`;
+      const text = dispUnit === 'Nos' ? `${Math.round(dispVal)} Nos` : `${dispVal.toFixed(2)} ${dispUnit}`;
+      return <span style={{ whiteSpace: 'nowrap', fontWeight: 500 }}>{text}</span>;
     }},
     { key: 'source_station', label: 'Received From', render: (_, row) => {
         if (row.source_station_id) {
@@ -1379,7 +1387,13 @@ export default function StockReceived() {
           <form id="edit-log-form" onSubmit={handleSaveEdit}>
             {error && <Alert variant="danger" style={{ marginBottom: 'var(--space-4)' }}>{error}</Alert>}
             <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--font-size-sm)', color: 'var(--color-gray-600)' }}>
-              <p><strong>Item:</strong> {editingLog.inventory_items?.name}</p>
+              <p>
+                <strong>Item:</strong> {editingLog.inventory_items?.name}
+                <span style={{ display: 'block', fontSize: 'var(--font-size-xs)', color: 'var(--color-gray-500)' }}>
+                  Brand: {editingLog.inventory_items?.rate_master?.brand?.trim() || 'Not specified'} | Tender:{' '}
+                  {editingLog.inventory_items?.rate_master?.tender_year?.trim() || 'Not specified'}
+                </span>
+              </p>
               <p><strong>Original Quantity:</strong> {editingLog.quantity}</p>
               <p>
                 <strong>Received From:</strong>{' '}
