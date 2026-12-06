@@ -7,7 +7,7 @@ import { jsPDF } from 'jspdf';
 import 'jspdf-autotable';
 import toast from 'react-hot-toast';
 import {
-  CheckCircle2, Circle, Search, ChevronDown, ChevronUp,
+  CheckCircle2, Circle, Search, ChevronDown, ChevronUp, ArrowUpDown,
   Save, ChevronRight, ChevronLeft, Package, Wrench, AlertTriangle, Trash2,
 } from 'lucide-react';
 import { formatDate, getVerificationPeriodInfo } from '../utils/dateHelpers';
@@ -19,6 +19,40 @@ const STAGES = [
   { id: 3, key: 's3', label: 'Partially Damaged',  short: 'Damaged', field: 'partially_damaged', color: '#e67e22', lightBg: '#fff3e0', Icon: AlertTriangle, consumableOnly: true },
   { id: 4, key: 's4', label: 'Disposed',           short: 'Disposed',field: 'disposed',          color: '#c0392b', lightBg: '#ffebee', Icon: Trash2,       consumableOnly: true },
 ];
+
+const SORT_OPTIONS = [
+  { value: 'default',  label: 'Default Order' },
+  { value: 'name_asc', label: 'Item Name (A–Z)' },
+  { value: 'qty_asc',  label: 'Quantity (Low to High)' },
+  { value: 'qty_desc', label: 'Quantity (High to Low)' },
+];
+
+function getStageSortQty(item, stage) {
+  const raw = Number(item?.[stage?.field] || 0);
+  const val = toDisplayValue(Number.isFinite(raw) ? raw : 0, item?.unit || 'Nos');
+  return Number.isFinite(val) ? val : 0;
+}
+
+function getSortedStageItems(items, stage, sortKey) {
+  if (!sortKey || sortKey === 'default' || !stage) {
+    return items;
+  }
+  const cmpName = (a, b) =>
+    (a.item_name || '').localeCompare(b.item_name || '', undefined, { sensitivity: 'base' });
+
+  return [...items].sort((a, b) => {
+    if (sortKey === 'name_asc') {
+      const nameDiff = cmpName(a, b);
+      if (nameDiff !== 0) return nameDiff;
+      return (a.brand_name || '').localeCompare(b.brand_name || '', undefined, { sensitivity: 'base' });
+    }
+    const qA = getStageSortQty(a, stage);
+    const qB = getStageSortQty(b, stage);
+    const qtyDiff = sortKey === 'qty_asc' ? qA - qB : qB - qA;
+    if (qtyDiff !== 0) return qtyDiff;
+    return cmpName(a, b);
+  });
+}
 
 function fmtQty(qty, unit) {
   if (!qty || qty <= 0) return '0';
@@ -36,6 +70,12 @@ export default function PrintChecklist() {
   const [error, setError]           = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [currentStage, setCurrentStage] = useState(1);
+  const [stageSorts, setStageSorts] = useState({
+    1: 'default',
+    2: 'default',
+    3: 'default',
+    4: 'default',
+  });
 
   // { [itemId]: { s1:{verified,remark}, s2:{…}, s3:{…}, s4:{…} } }
   const [verificationData, setVerificationData] = useState({});
@@ -444,10 +484,12 @@ export default function PrintChecklist() {
   const { verified: stageVerified, total: stageTotal } = getStageProgress(currentStage);
   const stagePct   = stageTotal > 0 ? Math.round((stageVerified / stageTotal) * 100) : 100;
   const isLastStage = currentStage === 4;
+  const activeSort  = stageSorts[currentStage] || 'default';
 
-  const displayItems = stageItems.filter(item =>
+  const filteredItems = stageItems.filter(item =>
     !searchQuery || item.item_name.toLowerCase().includes(searchQuery.toLowerCase())
   );
+  const displayItems = getSortedStageItems(filteredItems, stage, activeSort);
 
   return (
     <div style={{ maxWidth: '640px', margin: '0 auto', background: '#f0f4f3', minHeight: '100vh', paddingBottom: '80px', fontFamily: 'system-ui, -apple-system, sans-serif' }}>
@@ -540,17 +582,42 @@ export default function PrintChecklist() {
         </div>
       </div>
 
-      {/* ── Search ── */}
+      {/* ── Search & Sort ── */}
       <div style={{ padding: '0.4rem 0.75rem 0.25rem', background: '#f0f4f3' }}>
-        <div style={{ position: 'relative' }}>
-          <Search size={13} style={{ position: 'absolute', left: '9px', top: '50%', transform: 'translateY(-50%)', color: '#888' }} />
-          <input
-            type="search"
-            placeholder={`Search Stage ${currentStage} items…`}
-            value={searchQuery}
-            onChange={e => setSearchQuery(e.target.value)}
-            style={{ width: '100%', padding: '0.4rem 0.75rem 0.4rem 1.8rem', borderRadius: '20px', border: '1px solid #d0d7d5', fontSize: '0.82rem', background: 'white', boxSizing: 'border-box', outline: 'none' }}
-          />
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+          <div style={{ position: 'relative', flex: '1 1 175px', minWidth: 0 }}>
+            <Search size={13} style={{ position: 'absolute', left: '9px', top: '50%', transform: 'translateY(-50%)', color: '#888' }} />
+            <input
+              type="search"
+              placeholder={`Search Stage ${currentStage} items…`}
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+              style={{ width: '100%', padding: '0.4rem 0.75rem 0.4rem 1.8rem', borderRadius: '20px', border: '1px solid #d0d7d5', fontSize: '0.82rem', background: 'white', boxSizing: 'border-box', outline: 'none' }}
+            />
+          </div>
+          <div style={{ position: 'relative', flex: '0 0 auto' }}>
+            <ArrowUpDown size={12} style={{ position: 'absolute', left: '9px', top: '50%', transform: 'translateY(-50%)', color: '#666', pointerEvents: 'none' }} />
+            <select
+              aria-label={`Sort Stage ${currentStage} items`}
+              value={activeSort}
+              onChange={e => setStageSorts(prev => ({ ...prev, [currentStage]: e.target.value }))}
+              style={{
+                padding: '0.4rem 0.6rem 0.4rem 1.65rem',
+                borderRadius: '20px',
+                border: '1px solid #d0d7d5',
+                fontSize: '0.78rem',
+                fontWeight: activeSort === 'default' ? 500 : 600,
+                color: activeSort === 'default' ? '#444' : stage.color,
+                background: 'white',
+                cursor: 'pointer',
+                outline: 'none',
+              }}
+            >
+              {SORT_OPTIONS.map(opt => (
+                <option key={opt.value} value={opt.value}>{opt.label}</option>
+              ))}
+            </select>
+          </div>
         </div>
       </div>
 
