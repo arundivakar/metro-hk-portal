@@ -197,6 +197,11 @@ export const generateMonthlyBillPdf = async (month, year, consumptionData, allIt
   });
 
   consumptionData.forEach(log => {
+    // Exclude transfer out logs (which are not real consumption)
+    if (log.remarks?.startsWith('Inter-Station Transfer Out') || log.remarks?.startsWith('Depot Transfer Out')) {
+      return;
+    }
+
     const itemId      = log.item_id;
     const stationCode = log.stations?.code;
     const qty         = Number(log.quantity_used || 0);
