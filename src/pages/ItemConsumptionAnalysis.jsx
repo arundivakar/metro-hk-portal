@@ -163,10 +163,10 @@ export default function ItemConsumptionAnalysis() {
         setStations(ordered);
 
         // 3. Discover available FYs from consumption_logs for this item
-        const { data: dateData } = await supabase
+        const { data: dateData } = await fetchAll(supabase
           .from('consumption_logs')
           .select('consumption_date')
-          .eq('item_id', itemId);
+          .eq('item_id', itemId));
 
         const discoveredFYs = new Set(['2026-27', '2025-26', '2024-25']);
         if (defaultCurrentFY) discoveredFYs.add(defaultCurrentFY);

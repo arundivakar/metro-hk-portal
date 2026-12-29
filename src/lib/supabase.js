@@ -19,23 +19,21 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
 });
 
 /**
- * Utility to fetch all rows for a query, bypassing the 1000-row Supabase API limit.
+ * Fetch all rows of a query, 1000 at a time (the Supabase API limit).
+ * Without a unique order the database may return pages in a different order each
+ * time, so rows are skipped or repeated. The key is added after the query's own order.
  * @param {object} queryBuilder - The Supabase query builder object (e.g. supabase.from('...').select('...').gte('...'))
+ * @param {string[]} key - Columns that identify a row; needed only for tables without an id
  * @returns {Promise<{data: any[], error: any}>}
  */
-export async function fetchAll(queryBuilder) {
+export async function fetchAll(queryBuilder, key = ['id']) {
+  const step = 1000;
   let allData = [];
-  let step = 1000;
-  let hasMore = true;
-  for (let i = 0; i < 20 && hasMore; i++) {
-    const { data, error } = await queryBuilder.range(i * step, (i + 1) * step - 1);
+  key.forEach((column) => queryBuilder.order(column));
+  for (let from = 0; ; from += step) {
+    const { data, error } = await queryBuilder.range(from, from + step - 1);
     if (error) return { data: null, error };
-    if (!data || data.length === 0) {
-      hasMore = false;
-    } else {
-      allData = allData.concat(data);
-      if (data.length < step) hasMore = false;
-    }
+    allData = allData.concat(data ?? []);
+    if (!data || data.length < step) return { data: allData, error: null };
   }
-  return { data: allData, error: null };
 }

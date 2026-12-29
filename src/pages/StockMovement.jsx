@@ -92,19 +92,19 @@ export default function StockMovement() {
         setCurrentStock(stockData ?? []);
 
         // Fetch received logs strictly AFTER or DURING this month
-        const { data: receivedData } = await supabase
+        const { data: receivedData } = await fetchAll(supabase
           .from('stock_received')
           .select('*')
           .eq('station_id', selectedStation.id)
-          .gte('received_date', startDate);
+          .gte('received_date', startDate));
         setReceivedLogs(receivedData ?? []);
 
         // Fetch consumption logs strictly AFTER or DURING this month
-        const { data: consumedData } = await supabase
+        const { data: consumedData } = await fetchAll(supabase
           .from('consumption_logs')
           .select('*')
           .eq('station_id', selectedStation.id)
-          .gte('consumption_date', startDate);
+          .gte('consumption_date', startDate));
         setConsumptionLogs(consumedData ?? []);
       } else if (role === ROLES.ALS) {
         let stockQuery = supabase.from('station_inventory').select('*, stations!inner(code)');
