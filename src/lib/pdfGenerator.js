@@ -1,7 +1,7 @@
 import { jsPDF } from 'jspdf';
 import { applyPlugin } from 'jspdf-autotable';
 applyPlugin(jsPDF);
-import { ALS_GROUPS } from './constants';
+import { ALS_GROUPS, STATION_ORDER } from './constants';
 import { toBillingQty, getDisplayUnit } from '../utils/units';
 import { formatDate } from '../utils/dateHelpers';
 
@@ -160,7 +160,8 @@ function drawPageFooter(doc, logoJpeg, pageNum, totalPages) {
 }
 
 // ─── Main export ─────────────────────────────────────────────────────────────
-export const generateMonthlyBillPdf = async (month, year, consumptionData, allItems = []) => {
+/** @param finalBill - the finalised monthly_bills row, or null for a month that is not final */
+export const generateMonthlyBillPdf = async (month, year, consumptionData, allItems = [], finalBill = null) => {
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
 
   const monthName = new Date(year, month - 1)
@@ -268,6 +269,9 @@ export const generateMonthlyBillPdf = async (month, year, consumptionData, allIt
         : '—',
     ];
   });
+
+  // A final bill prints the total that was saved
+  if (finalBill) grandTotal = Number(finalBill.total_amount);
 
   // ─── Foot totals row ─────────────────────────────────────────────────────────
   const footData = [[
@@ -378,6 +382,38 @@ export const generateMonthlyBillPdf = async (month, year, consumptionData, allIt
     pageBreak: 'auto',
     rowPageBreak: 'avoid',
   });
+
+  // ─── Final bills: status and station-wise subtotals ───────────────────────
+  if (finalBill) {
+    const stationTotals = Object.fromEntries(STATION_ORDER.map((code) => [code, 0]));
+    consumptionData.forEach((log) => {
+      const item = groupedItems[log.item_id];
+      const code = log.stations?.code;
+      if (item && stationTotals[code] !== undefined) {
+        stationTotals[code] += toBillingQty(Number(log.quantity_used || 0), item.dbUnit, item.nosPerKg) * item.rate;
+      }
+    });
+    const money = (v) => v.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    doc.addPage();
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11);
+    doc.text(`Station-wise Subtotals: ${monthName} ${year}`, 14, 16);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.text(`Final bill, version ${finalBill.version}. Finalised by ${finalBill.finalised_by_name} on ${formatDate(finalBill.finalised_at)}.`, 14, 21);
+    doc.autoTable({
+      startY: 25,
+      head: [['Station', 'Amount (Rs.)']],
+      body: STATION_ORDER.map((code) => [code, money(stationTotals[code])]),
+      foot: [['TOTAL', money(grandTotal)]],
+      theme: 'grid',
+      headStyles: { fillColor: GREEN, textColor: WHITE, halign: 'center' },
+      footStyles: { fillColor: GREEN_DARK, textColor: WHITE, halign: 'right' },
+      styles: { fontSize: 8, cellPadding: 1.3, lineColor: [220, 220, 220], lineWidth: 0.2 },
+      columnStyles: { 0: { cellWidth: 40, fontStyle: 'bold' }, 1: { cellWidth: 50, halign: 'right' } },
+      margin: { left: 14, right: 14, bottom: 16 },
+    });
+  }
 
   // ─── Add footer to every page ────────────────────────────────────────────
   const totalPages = doc.getNumberOfPages();

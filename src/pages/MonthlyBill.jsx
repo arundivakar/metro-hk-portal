@@ -1,16 +1,19 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useRef, useState, useMemo } from 'react';
 import Layout from '../components/layout/Layout';
 import { Card, CardHeader } from '../components/ui/Card';
 import DataTable from '../components/ui/DataTable';
 import Button from '../components/ui/Button';
 import Modal from '../components/ui/Modal';
+import Alert from '../components/ui/Alert';
+import { Badge } from '../components/ui/Badge';
 import { useAuthStore } from '../store/authStore';
 import { supabase, fetchAll } from '../lib/supabase';
 import { ROLES, ALS_GROUPS, STATION_ORDER } from '../lib/constants';
 import { generateMonthlyBillPdf } from '../lib/pdfGenerator';
+import { listBillVersions, getSavedItems, getSavedLogs, applySavedRates, finaliseBill, reopenBill } from '../lib/monthlyBills';
 import { toBillingQty } from '../utils/units';
 import toast from 'react-hot-toast';
-import { Download, Calculator, Grid, List, Search } from 'lucide-react';
+import { Download, Calculator, Grid, List, Search, Lock, LockOpen } from 'lucide-react';
 
 export default function MonthlyBill() {
   const { role } = useAuthStore();
@@ -32,13 +35,37 @@ export default function MonthlyBill() {
   const [allItems, setAllItems] = useState([]);
   const [consumptionLogs, setConsumptionLogs] = useState([]);
 
+  // Finalised versions of the month, newest first; null while migration 049 is not installed
+  const [versions, setVersions] = useState(null);
+  const [loadedMonth, setLoadedMonth] = useState(null);
+  const latestRequest = useRef(0);
+  const [confirm, setConfirm] = useState(null); // 'finalise' | 'reopen'
+  const [reason, setReason] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
+
   useEffect(() => {
     loadData();
   }, [selectedMonth]); // eslint-disable-line
 
   const loadData = async () => {
+    const request = ++latestRequest.current;
+    const isStale = () => request !== latestRequest.current;
     setIsLoading(true);
     try {
+      const billVersions = await listBillVersions(selectedMonth);
+      const latest = billVersions?.[0];
+      const savedItems = latest ? await getSavedItems(latest.id) : null;
+
+      if (latest?.status === 'final') {
+        const savedLogs = await getSavedLogs(latest.id, savedItems);
+        if (isStale()) return;
+        setAllItems(savedItems);
+        setConsumptionLogs(savedLogs);
+        setVersions(billVersions);
+        setLoadedMonth(selectedMonth);
+        return;
+      }
+
       const [year, month] = selectedMonth.split('-');
       const startDate = `${year}-${month}-01`;
       const endDate = `${year}-${month}-${String(new Date(year, month, 0).getDate()).padStart(2, '0')}`;
@@ -49,24 +76,36 @@ export default function MonthlyBill() {
         .select('*, rate_master ( unit_rate, tender_year, brand, supplier, nos_per_kg )')
         .eq('is_active', true)
         .limit(1000)
-        .order('name');
+        .order('name')
+        .order('id'); // several items share a name
       if (itemsErr) throw itemsErr;
-      setAllItems(itemsData || []);
 
       // Fetch all consumption logs
       const logsQuery = supabase
         .from('consumption_logs')
         .select('*, inventory_items(name, unit, rate_master(brand, unit_rate, nos_per_kg, tender_year, supplier)), stations(code)')
         .gte('consumption_date', startDate)
-        .lte('consumption_date', endDate);
+        .lte('consumption_date', endDate)
+        .order('id'); // stable pages, so no entry is skipped or counted twice
       const { data: logsData, error: logsErr } = await fetchAll(logsQuery);
       if (logsErr) throw logsErr;
-      setConsumptionLogs(logsData || []);
+      if (isStale()) return;
+
+      // A reopened month keeps the rates it was finalised with
+      const { items, logs } = savedItems
+        ? applySavedRates(savedItems, itemsData || [], logsData || [])
+        : { items: itemsData || [], logs: logsData || [] };
+      setAllItems(items);
+      setConsumptionLogs(logs);
+      setVersions(billVersions);
+      setLoadedMonth(selectedMonth);
     } catch (err) {
+      if (isStale()) return;
+      setLoadedMonth(null);
       console.error(err);
       toast.error('Failed to load bill data');
     } finally {
-      setIsLoading(false);
+      if (!isStale()) setIsLoading(false);
     }
   };
 
@@ -74,7 +113,7 @@ export default function MonthlyBill() {
     setGeneratingPdf(true);
     try {
       const [year, month] = selectedMonth.split('-');
-      await generateMonthlyBillPdf(month, year, consumptionLogs, allItems);
+      await generateMonthlyBillPdf(month, year, consumptionLogs, allItems, finalBill);
       toast.success('PDF downloaded successfully!');
     } catch (err) {
       console.error(err);
@@ -83,6 +122,36 @@ export default function MonthlyBill() {
       setGeneratingPdf(false);
     }
   };
+
+  const latestBill = versions?.[0];
+  const finalBill = latestBill?.status === 'final' ? latestBill : null;
+  const [billYear, billMonth] = selectedMonth.split('-').map(Number);
+  const monthName = new Date(billYear, billMonth - 1).toLocaleString('en-IN', { month: 'long', year: 'numeric' });
+  const monthEnded = selectedMonth < currentMonthStr;
+  const isReady = !isLoading && loadedMonth === selectedMonth;
+
+  const handleConfirm = async () => {
+    setIsSaving(true);
+    try {
+      if (confirm === 'finalise') {
+        await finaliseBill(selectedMonth, totals.grand);
+        toast.success(`${monthName} bill finalised`);
+      } else {
+        await reopenBill(selectedMonth, reason.trim());
+        toast.success(`${monthName} bill reopened`);
+      }
+      setConfirm(null);
+      setReason('');
+      await loadData();
+    } catch (err) {
+      toast.error(err.message, { duration: 8000 });
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  // A final bill shows the total that was saved
+  const savedTotal = finalBill ? Number(finalBill.total_amount) : null;
 
   // Build aggregated table data (Group view & Station view)
   const { tableData, stationTableData, totals, stationTotals } = useMemo(() => {
@@ -239,11 +308,11 @@ export default function MonthlyBill() {
         ccuv: totalCCUV,
         kalr: totalKALR,
         emkm: totalEMKM,
-        grand: grandTotal
+        grand: savedTotal ?? grandTotal
       },
       stationTotals: stTotals
     };
-  }, [allItems, consumptionLogs]);
+  }, [allItems, consumptionLogs, savedTotal]);
 
   // Group View Columns
   const groupColumns = [
@@ -331,13 +400,48 @@ export default function MonthlyBill() {
               onChange={e => setSelectedMonth(e.target.value)}
             />
           </div>
-          <Button variant="primary" onClick={handleGeneratePdf} isLoading={generatingPdf}>
+          {role === ROLES.ALS && versions && (finalBill ? (
+            <Button variant="outline" onClick={() => setConfirm('reopen')} disabled={!isReady}>
+              <LockOpen size={16} style={{ marginRight: '8px' }} />
+              Reopen
+            </Button>
+          ) : (
+            <Button
+              variant="outline"
+              onClick={() => setConfirm('finalise')}
+              disabled={!isReady || !monthEnded}
+              title={monthEnded ? undefined : 'A month can be finalised only after it has ended'}
+            >
+              <Lock size={16} style={{ marginRight: '8px' }} />
+              Finalise
+            </Button>
+          ))}
+          <Button variant="primary" onClick={handleGeneratePdf} isLoading={generatingPdf} disabled={!isReady}>
             <Download size={16} style={{ marginRight: '8px' }} />
             Download PDF
           </Button>
         </div>
       }
     >
+      {isReady && latestBill && (
+        <Alert variant={finalBill ? 'success' : 'warning'}>
+          {finalBill ? (
+            <><strong>Final bill, version {finalBill.version}: ₹{Number(finalBill.total_amount).toFixed(2)}.</strong> Finalised by {finalBill.finalised_by_name} on {new Date(finalBill.finalised_at).toLocaleString('en-IN')}. Later rate changes do not affect it.</>
+          ) : (
+            <><strong>Reopened.</strong> Consumption can be corrected; the rates of version {latestBill.version} are kept. ALS must finalise the month again.</>
+          )}
+          {versions.some((v) => v.status === 'reopened') && (
+            <ul style={{ margin: '6px 0 0', paddingLeft: '18px' }}>
+              {versions.filter((v) => v.status === 'reopened').map((v) => (
+                <li key={v.id}>
+                  Version {v.version} (₹{Number(v.total_amount).toFixed(2)}, finalised by {v.finalised_by_name} on {new Date(v.finalised_at).toLocaleString('en-IN')}) was reopened by {v.reopened_by_name} on {new Date(v.reopened_at).toLocaleString('en-IN')}: {v.reopen_reason}
+                </li>
+              ))}
+            </ul>
+          )}
+        </Alert>
+      )}
+
       <Card>
         <CardHeader 
           title="Cleaning Material Consumption (Stations)" 
@@ -345,6 +449,7 @@ export default function MonthlyBill() {
           subtitle={`${tableData.length} items`}
           actions={
             <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+              {isReady && finalBill && <Badge variant="success">Final</Badge>}
               <Button 
                 variant={viewMode === 'group' ? 'primary' : 'outline'} 
                 size="sm"
@@ -406,6 +511,48 @@ export default function MonthlyBill() {
           </div>
         </div>
       </Card>
+
+      {/* Finalise / Reopen (ALS) */}
+      <Modal
+        isOpen={!!confirm}
+        onClose={() => { if (!isSaving) setConfirm(null); }}
+        title={confirm === 'reopen' ? `Reopen the ${monthName} bill?` : `Finalise the ${monthName} bill?`}
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setConfirm(null)} disabled={isSaving}>Cancel</Button>
+            <Button variant="primary" onClick={handleConfirm} isLoading={isSaving} disabled={confirm === 'reopen' && !reason.trim()}>
+              {confirm === 'reopen' ? 'Reopen Bill' : 'Finalise Bill'}
+            </Button>
+          </>
+        }
+      >
+        {confirm === 'finalise' && (
+          <>
+            <p style={{ marginBottom: '12px' }}>
+              One bill for all 25 stations: <strong>₹{totals.grand.toFixed(2)}</strong>. Its quantities, rates and GST are saved,
+              and consumption dated in {monthName} is locked for every station until ALS reopens the bill.
+            </p>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: '4px 16px', fontSize: '13px' }}>
+              {STATION_ORDER.map((code) => (
+                <div key={code} style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <strong>{code}</strong><span>₹{stationTotals[code].toFixed(2)}</span>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+        {confirm === 'reopen' && (
+          <>
+            <p style={{ marginBottom: '12px' }}>
+              Consumption dated in {monthName} is unlocked for every station. The saved rates and GST are kept, and this version stays on record.
+            </p>
+            <div className="form-group">
+              <label className="form-label form-label-required" htmlFor="reopen-reason">Reason</label>
+              <textarea id="reopen-reason" className="form-control" rows={3} value={reason} onChange={(e) => setReason(e.target.value)} />
+            </div>
+          </>
+        )}
+      </Modal>
 
       {/* Station Breakdown Modal */}
       <Modal
