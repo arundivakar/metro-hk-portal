@@ -9,7 +9,7 @@ import Alert from '../components/ui/Alert';
 import { AssetStatusBadge } from '../components/ui/Badge';
 import { useAuthStore } from '../store/authStore';
 import { useStationStore } from '../store/stationStore';
-import { supabase } from '../lib/supabase';
+import { supabase, fetchAll } from '../lib/supabase';
 import { ROLES, ASSET_STATUS, ASSET_STATUS_LABELS, ALS_GROUPS, STATION_ORDER } from '../lib/constants';
 import { formatDate } from '../utils/dateHelpers';
 import toast from 'react-hot-toast';
@@ -106,7 +106,7 @@ export default function AssetLifecycle() {
         query = query.eq('station_id', selectedStation.id);
       }
 
-      const { data, error: err } = await query;
+      const { data, error: err } = await fetchAll(query);
       if (err) throw err;
       setAssets(data ?? []);
 
@@ -142,7 +142,7 @@ export default function AssetLifecycle() {
         query = query.eq('station_id', selectedStation.id);
       }
 
-      const { data, error: err } = await query;
+      const { data, error: err } = await fetchAll(query);
       if (err) {
         if (err.code === '42P01') {
           // Table doesn't exist yet, ignore gracefully until SQL is run
