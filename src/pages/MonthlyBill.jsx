@@ -304,13 +304,13 @@ export default function MonthlyBill() {
     { key: 'amount', label: 'Amount (₹)', render: (v) => <strong style={{ float: 'right' }}>₹{v}</strong> },
   ], []);
 
-  // Restrict access: requested by user to be only for ALS
-  if (role !== ROLES.ALS) {
+  // Restrict access: ALS, plus HKTL (view only; writes are blocked in the database by migration 047)
+  if (role !== ROLES.ALS && role !== ROLES.HKTL) {
     return (
       <Layout title="Monthly Bill">
         <div style={{ padding: '40px', textAlign: 'center' }}>
           <h3>Access Denied</h3>
-          <p>This page is restricted to ALS users only.</p>
+          <p>This page is restricted to ALS and HKTL users only.</p>
         </div>
       </Layout>
     );
