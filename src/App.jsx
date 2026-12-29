@@ -191,7 +191,7 @@ export default function App() {
         <Route
           path="/monthly-bill"
           element={
-            <ProtectedRoute allowedRoles={[ROLES.ALS]}>
+            <ProtectedRoute allowedRoles={[ROLES.ALS, ROLES.HKTL]}>
               <MonthlyBill />
             </ProtectedRoute>
           }

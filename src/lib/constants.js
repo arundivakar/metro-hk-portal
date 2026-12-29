@@ -95,6 +95,7 @@ export const NAV_ITEMS = {
   [ROLES.HKTL]: [
     { path: '/dashboard', label: 'HKTL Dashboard', icon: 'LayoutDashboard' },
     { path: '/inventory', label: 'All Inventory', icon: 'Package' },
+    { path: '/monthly-bill', label: 'Monthly Bill', icon: 'ClipboardList' },
     { path: '/requests', label: 'All Requests', icon: 'ClipboardList' },
     { path: '/approvals', label: 'Approvals', icon: 'CheckSquare' },
   ],
