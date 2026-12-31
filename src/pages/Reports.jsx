@@ -233,7 +233,8 @@ export default function Reports() {
     setIsLoadingDamage(true);
     try {
       let damageQuery = supabase.from('consumable_assets')
-        .select('item_id, quantity, inventory_items(name, unit)')
+        .select('item_id, quantity, inventory_items!inner(name, unit)')
+        .eq('inventory_items.category', 'Consumable')
         .eq('status', 'disposed');
 
       if (role === ROLES.ALS || role === ROLES.HKTL) {

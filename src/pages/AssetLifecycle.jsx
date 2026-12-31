@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { Boxes, Plus, ChevronRight, History, PackagePlus, Pencil, Trash2, Search } from 'lucide-react';
 import Layout from '../components/layout/Layout';
 import { Card, CardHeader } from '../components/ui/Card';
@@ -9,10 +9,12 @@ import Alert from '../components/ui/Alert';
 import { AssetStatusBadge } from '../components/ui/Badge';
 import { useAuthStore } from '../store/authStore';
 import { useStationStore } from '../store/stationStore';
-import { supabase } from '../lib/supabase';
+import { supabase, fetchAll } from '../lib/supabase';
 import { ROLES, ASSET_STATUS, ASSET_STATUS_LABELS, ALS_GROUPS, STATION_ORDER } from '../lib/constants';
 import { formatDate } from '../utils/dateHelpers';
 import toast from 'react-hot-toast';
+
+const HISTORY_PAGE_SIZE = 50;
 
 const formatAssetItemLabel = (item) => {
   if (!item) return '';
@@ -36,7 +38,13 @@ export default function AssetLifecycle() {
   const [activeTab, setActiveTab] = useState('assets'); // 'assets' or 'history'
   const [assets, setAssets] = useState([]);
   const [historyLogs, setHistoryLogs] = useState([]);
+  const [historyTotal, setHistoryTotal] = useState(0);
+  const [historyPageState, setHistoryPageState] = useState({ key: '', page: 0 });
+  const [items, setItems] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [historyLoading, setHistoryLoading] = useState(true);
+  const assetsRequest = useRef(0);
+  const historyRequest = useRef(0);
   
   // Status Update Modal
   const [selected, setSelected] = useState(null);
@@ -62,21 +70,20 @@ export default function AssetLifecycle() {
   const [stations, setStations] = useState([]);
 
   const allowedStations = ALS_GROUPS[alsGroupFilter];
-// Options for Transition History item filter: Item Name — Brand — Tender Year
-  const historyItemOptions = useMemo(() => {
-    const map = new Map();
-    historyLogs.forEach((log) => {
-      if (log.item_id && log.inventory_items && !map.has(log.item_id)) {
-        const label = formatAssetItemLabel(log.inventory_items);
-        if (label) {
-          map.set(log.item_id, label);
-        }
-      }
-    });
-    return Array.from(map.entries())
-      .map(([id, label]) => ({ id, label }))
-      .sort((a, b) => a.label.localeCompare(b.label));
-  }, [historyLogs]);
+  const seesAllStations = role === ROLES.ALS || role === ROLES.HKTL;
+
+  // Changing any history filter changes this key, which returns the log to page 1
+  const historyKey = [role, selectedStation?.id, alsGroupFilter, alsStation, historyItemFilter].join('|');
+  const historyPage = historyPageState.key === historyKey ? historyPageState.page : 0;
+  const setHistoryPage = (page) => setHistoryPageState({ key: historyKey, page });
+
+  // Options for Transition History item filter: Item Name — Brand — Tender Year.
+  // Built from the catalogue because only one page of the history is loaded.
+  const historyItemOptions = useMemo(() => items
+    .filter((item) => item.category === 'Consumable')
+    .map((item) => ({ id: item.id, label: formatAssetItemLabel(item) }))
+    .filter((option) => option.label)
+    .sort((x, y) => x.label.localeCompare(y.label)), [items]);
 
   const stageCounts = {
     in_use: assets.reduce((sum, a) => sum + ((role !== ROLES.ALS && role !== ROLES.HKTL) || !allowedStations || allowedStations.includes(a.stations?.code) ? Number(a.quantity_in_use || 0) : 0), 0),
@@ -85,77 +92,110 @@ export default function AssetLifecycle() {
     scrapped: assets.reduce((sum, a) => sum + ((role !== ROLES.ALS && role !== ROLES.HKTL) || !allowedStations || allowedStations.includes(a.stations?.code) ? Number(a.quantity_scrapped || 0) : 0), 0),
   };
 
-  useEffect(() => { 
-    if (activeTab === 'assets') loadData(); 
-    else loadHistory();
-  }, [selectedStation?.id, role, activeTab]); 
+  useEffect(() => {
+    loadData();
+  }, [selectedStation?.id, role]); // eslint-disable-line
 
+  useEffect(() => {
+    if (activeTab === 'history') loadHistory();
+  }, [activeTab, historyKey, historyPage]); // eslint-disable-line
+
+  // The stage totals need every row, so all pages are read. To keep the download
+  // small, item and station details are fetched once instead of on every row.
   const loadData = async () => {
+    const request = ++assetsRequest.current;
     setIsLoading(true);
     try {
       let query = supabase.from('station_inventory')
-        .select(`
-          *,
-          inventory_items!inner ( name, unit, category, rate_master(brand, tender_year, supplier) ),
-          stations ( code, name )
-        `)
+        .select('id, station_id, item_id, quantity_in_use, quantity_damaged, quantity_disposed, quantity_scrapped, last_updated, inventory_items!inner()')
         .eq('inventory_items.category', 'Consumable')
-        .order('last_updated', { ascending: false });
+        .order('id'); // stable pages, so no row is skipped or counted twice
 
-      if ((role !== ROLES.ALS && role !== ROLES.HKTL) && selectedStation?.id) {
+      if (!seesAllStations && selectedStation?.id) {
         query = query.eq('station_id', selectedStation.id);
       }
 
-      const { data, error: err } = await query;
-      if (err) throw err;
-      setAssets(data ?? []);
+      const [rowsRes, itemsRes, stationsRes] = await Promise.all([
+        fetchAll(query),
+        fetchAll(supabase.from('inventory_items')
+          .select('id, name, unit, category, rate_master(brand, tender_year, supplier)').order('id')),
+        supabase.from('stations').select('id, code, name, is_active'),
+      ]);
+      const failed = rowsRes.error || itemsRes.error || stationsRes.error;
+      if (failed) throw failed;
+      if (request !== assetsRequest.current) return;
 
-      if ((role === ROLES.ALS || role === ROLES.HKTL)) {
-        const { data: stationsData } = await supabase.from('stations').select('id,code,name').eq('is_active', true);
-        const sortedStations = (stationsData ?? []).sort((a, b) => {
-          const indexA = STATION_ORDER.indexOf(a.code);
-          const indexB = STATION_ORDER.indexOf(b.code);
-          return (indexA === -1 ? 999 : indexA) - (indexB === -1 ? 999 : indexB);
-        });
-        setStations(sortedStations);
-      }
+      const itemById = new Map(itemsRes.data.map((item) => [item.id, item]));
+      const stationById = new Map(stationsRes.data.map((station) => [station.id, station]));
+      setItems(itemsRes.data);
+      setAssets(rowsRes.data
+        .map((row) => ({
+          ...row,
+          inventory_items: itemById.get(row.item_id),
+          stations: stationById.get(row.station_id),
+        }))
+        .sort((x, y) => String(y.last_updated ?? '').localeCompare(String(x.last_updated ?? ''))));
+
+      const position = (code) => {
+        const index = STATION_ORDER.indexOf(code);
+        return index === -1 ? 999 : index;
+      };
+      setStations(stationsRes.data
+        .filter((station) => station.is_active)
+        .sort((x, y) => position(x.code) - position(y.code)));
     } catch (err) {
+      if (request !== assetsRequest.current) return;
       console.error(err);
+      toast.error('Could not load asset totals. Please refresh the page.');
     } finally {
-      setIsLoading(false);
+      if (request === assetsRequest.current) setIsLoading(false);
     }
   };
 
+  // Loads one page of the history; the database applies the filters and counts the rows
   const loadHistory = async () => {
-    setIsLoading(true);
+    const request = ++historyRequest.current;
+    setHistoryLoading(true);
     try {
       let query = supabase.from('asset_lifecycle_logs')
         .select(`
-          *,
-          inventory_items ( name, unit, category, rate_master ( brand, tender_year, supplier ) ),
-          stations ( code, name ),
+          id, station_id, item_id, quantity, from_status, to_status, remarks, transition_date, created_at,
+          inventory_items!inner ( name, unit, category, rate_master ( brand, tender_year ) ),
+          stations!inner ( code, name ),
           users_profile ( full_name )
-        `)
-        .order('created_at', { ascending: false });
+        `, { count: 'exact' })
+        .eq('inventory_items.category', 'Consumable')
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false });
 
-      if ((role !== ROLES.ALS && role !== ROLES.HKTL) && selectedStation?.id) {
+      if (seesAllStations) {
+        if (allowedStations) query = query.in('stations.code', allowedStations);
+        if (alsStation !== 'All') query = query.eq('stations.code', alsStation);
+      } else if (selectedStation?.id) {
         query = query.eq('station_id', selectedStation.id);
       }
+      if (historyItemFilter !== 'All') query = query.eq('item_id', historyItemFilter);
 
-      const { data, error: err } = await query;
-      if (err) {
-        if (err.code === '42P01') {
-          // Table doesn't exist yet, ignore gracefully until SQL is run
-          setHistoryLogs([]);
-          return;
-        }
-        throw err;
+      const from = historyPage * HISTORY_PAGE_SIZE;
+      const { data, count, error: err } = await query.range(from, from + HISTORY_PAGE_SIZE - 1);
+      if (request !== historyRequest.current) return;
+
+      // The last entry of the last page was deleted, so this page no longer exists
+      if (historyPage > 0 && (err?.code === 'PGRST103' || (!err && data.length === 0))) {
+        setHistoryPage(historyPage - 1);
+        return;
       }
+      if (err) throw err;
       setHistoryLogs(data ?? []);
+      setHistoryTotal(count ?? 0);
     } catch (err) {
+      if (request !== historyRequest.current) return;
       console.error(err);
+      setHistoryLogs([]);
+      setHistoryTotal(0);
+      toast.error('Could not load the transition history. Please try again.');
     } finally {
-      setIsLoading(false);
+      if (request === historyRequest.current) setHistoryLoading(false);
     }
   };
 
@@ -321,10 +361,8 @@ export default function AssetLifecycle() {
     .filter((a) => (role !== ROLES.ALS && role !== ROLES.HKTL) || alsStation === 'All' || a.stations?.code === alsStation)
     .filter((a) => !search || (a.inventory_items?.name || '').toLowerCase().includes(search.toLowerCase()));
 
-  const filteredHistory = historyLogs
-    .filter((a) => (role !== ROLES.ALS && role !== ROLES.HKTL) || !allowedStations || allowedStations.includes(a.stations?.code))
-    .filter((a) => (role !== ROLES.ALS && role !== ROLES.HKTL) || alsStation === 'All' || a.stations?.code === alsStation)
-    .filter((a) => historyItemFilter === 'All' || a.item_id === historyItemFilter);
+  const historyFirst = historyPage * HISTORY_PAGE_SIZE + 1;
+  const historyLast = historyPage * HISTORY_PAGE_SIZE + historyLogs.length;
 
   const assetColumns = [
     { key: 'sl_no', label: 'Sl. No', render: (_, __, i) => <span style={{ color: 'var(--color-gray-500)' }}>{i + 1}</span> },
@@ -532,15 +570,30 @@ export default function AssetLifecycle() {
               ))}
             </select>
           </div>
-          <CardHeader title="Transition History Log" icon={<History size={16} />} subtitle={`${filteredHistory.length} transitions`} />
+          <CardHeader title="Transition History Log" icon={<History size={16} />} subtitle={`${historyTotal.toLocaleString('en-IN')} transitions`} />
           <DataTable
             columns={historyColumns}
-            data={filteredHistory.map((a) => ({ ...a, id: a.id }))}
-            isLoading={isLoading}
+            data={historyLogs}
+            isLoading={historyLoading}
             emptyTitle="No history yet"
             emptyDesc="Asset status changes will appear here matching your Excel sheet."
             emptyIcon={<History size={28} />}
           />
+          {historyTotal > 0 && (
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 'var(--space-3)', padding: 'var(--space-4)' }}>
+              <span style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-gray-600)' }}>
+                {historyLoading ? 'Loading…' : `Showing ${historyFirst}–${historyLast} of ${historyTotal.toLocaleString('en-IN')}`}
+              </span>
+              <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
+                <Button variant="outline" size="sm" disabled={historyLoading || historyPage === 0} onClick={() => setHistoryPage(historyPage - 1)}>
+                  Previous
+                </Button>
+                <Button variant="outline" size="sm" disabled={historyLoading || historyLast >= historyTotal} onClick={() => setHistoryPage(historyPage + 1)}>
+                  Next
+                </Button>
+              </div>
+            </div>
+          )}
         </Card>
       )}
 
