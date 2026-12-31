@@ -384,7 +384,7 @@ export default function StockReceived() {
       toast.success('New item added to master catalogue!');
       setShowNewItemForm(false);
       setNewItemForm({ item_name: '', category: 'Consumable', unit: 'Nos', base_rate: '', gst_percent: '18', unit_rate: '', tender_year: '', brand: '', remarks: '' });
-      loadData(); // Refresh the items list
+      await loadData(); // Refresh the items list so the new item is selectable
     } catch (err) {
       setError(err.message);
     } finally {
@@ -631,8 +631,8 @@ export default function StockReceived() {
             value={selectedMonth}
             onChange={e => setSelectedMonth(e.target.value)}
           />
-          {selectedStation?.code === 'PNCU' && (
-            <Button variant="outline" leftIcon={<Plus size={16} />} onClick={() => setShowNewItemForm(true)}>
+          {role === ROLES.SC && selectedStation?.code === 'PNCU' && (
+            <Button variant="outline" leftIcon={<Plus size={16} />} onClick={() => { setShowNewItemForm(true); setError(''); }}>
               Add New Catalogue Item
             </Button>
           )}
@@ -1263,7 +1263,7 @@ export default function StockReceived() {
 
 
       {/* PNCU ONLY: Add New Master Item Modal */}
-      {selectedStation?.code === 'PNCU' && (
+      {role === ROLES.SC && selectedStation?.code === 'PNCU' && (
       <Modal
         isOpen={showNewItemForm}
         onClose={() => { setShowNewItemForm(false); setError(''); }}

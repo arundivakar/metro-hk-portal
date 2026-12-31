@@ -114,23 +114,20 @@ export function useInventory(stationId) {
   }, []);
 
 
-  // Add a new item to rate_master (triggers auto-creation of inventory_items)
+  // Add a new item to the master catalogue. The RPC creates the rate_master and
+  // inventory_items rows together, so the item is selectable immediately.
   const addNewCatalogueItem = useCallback(async (payload) => {
-    const { data, error: err } = await supabase
-      .from('rate_master')
-      .insert({
-        item_name: payload.item_name,
-        category: payload.category,
-        unit: payload.unit,
-        unit_rate: payload.unit_rate,
-        base_rate: payload.base_rate,
-        gst_percent: payload.gst_percent,
-        tender_year: payload.tender_year,
-        brand: payload.brand || null,
-        remarks: payload.remarks || null
-      })
-      .select()
-      .single();
+    const { data, error: err } = await supabase.rpc('fn_add_catalogue_item', {
+      p_item_name:   payload.item_name,
+      p_category:    payload.category,
+      p_unit:        payload.unit,
+      p_base_rate:   payload.base_rate,
+      p_gst_percent: payload.gst_percent,
+      p_unit_rate:   payload.unit_rate,
+      p_tender_year: payload.tender_year || null,
+      p_brand:       payload.brand || null,
+      p_remarks:     payload.remarks || null,
+    });
     if (err) throw err;
     return data;
   }, []);
