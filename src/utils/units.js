@@ -86,6 +86,20 @@ export function hasInvalidDecimals(value, unit) {
 }
 
 /**
+ * Why a typed quantity (Ltr / Kg / Nos) cannot be saved, or null when it is fine.
+ * Below 0.01 Ltr or Kg an entry would be listed as 0.00 (migration 055).
+ */
+export function quantityProblem(value, unit) {
+  if (!(Number(value) > 0)) return 'Enter a quantity greater than zero.';
+  if (hasInvalidDecimals(value, unit)) return 'Enter a whole number. Items counted in Nos cannot have decimals.';
+  const displayUnit = getDisplayUnit(unit);
+  if (displayUnit !== 'Nos' && Number(value) < 0.01) {
+    return `The quantity is too small. Enter it in ${displayUnit}, for example 0.3 for 300 ${displayUnit === 'Ltr' ? 'ml' : 'g'}.`;
+  }
+  return null;
+}
+
+/**
  * Format a base-unit quantity for display with its correct display unit label.
  * @param {number} value  - quantity in base unit (ml / g / Nos)
  * @param {string} unit   - DB unit from inventory_items

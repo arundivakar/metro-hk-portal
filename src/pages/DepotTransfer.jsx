@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { Warehouse, Plus, ArrowUpFromLine, ArrowDownToLine, Pencil, Trash2 } from 'lucide-react';
+import MonthPicker from '../components/ui/MonthPicker';
 import Layout from '../components/layout/Layout';
 import { Card, CardHeader } from '../components/ui/Card';
 import Modal from '../components/ui/Modal';
@@ -10,7 +11,7 @@ import { useAuthStore } from '../store/authStore';
 import { useStationStore } from '../store/stationStore';
 import { supabase } from '../lib/supabase';
 import { ROLES } from '../lib/constants';
-import { toDisplayValue, getDisplayUnit, toBaseValue } from '../utils/units';
+import { toDisplayValue, getDisplayUnit, toBaseValue, quantityProblem, editedToBase } from '../utils/units';
 import { formatDate, localDate } from '../utils/dateHelpers';
 import { brandAndTender } from '../utils/itemLabel';
 import ItemName from '../components/ui/ItemName';
@@ -157,6 +158,8 @@ export default function DepotTransfer() {
     }
     const sourceItem = sourceItems.find(i => i.id === item_id);
     const baseQty = toBaseValue(parseFloat(quantity), sourceItem?.unit || 'Nos');
+    const problem = quantityProblem(quantity, sourceItem?.unit);
+    if (problem) return setError(problem);
     const srcAvail = sourceStockMap[item_id] || 0;
     if (baseQty > srcAvail) {
       const du = getDisplayUnit(sourceItem?.unit || 'Nos');
@@ -197,6 +200,8 @@ export default function DepotTransfer() {
       return;
     }
     const item = items.find(i => i.id === item_id);
+    const problem = quantityProblem(quantity, item?.unit);
+    if (problem) return setError(problem);
     const baseQty = toBaseValue(parseFloat(quantity), item?.unit || 'Nos');
     setSubmitting(true);
     try {
@@ -240,11 +245,14 @@ export default function DepotTransfer() {
     e.preventDefault();
     if (!editingLog) return;
     setError('');
+    const isSend = editingLog._type === 'send';
+    const unit = editingLog.inventory_items?.unit || 'Nos';
+    const baseQty = editedToBase(editForm.quantity, unit);
+    // An unchanged quantity is accepted, so the date of an old entry can still be corrected
+    const problem = baseQty !== Number(isSend ? editingLog.quantity_used : editingLog.quantity) && quantityProblem(editForm.quantity, unit);
+    if (problem) return setError(problem);
     setSubmitting(true);
     try {
-      const isSend = editingLog._type === 'send';
-      const unit = editingLog.inventory_items?.unit || 'Nos';
-      const baseQty = toBaseValue(parseFloat(editForm.quantity), unit);
       
       let errorResult;
       if (isSend) {
@@ -328,13 +336,7 @@ export default function DepotTransfer() {
       actions={
         <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
           <label style={{ fontSize: '13px', fontWeight: 600 }}>Month:</label>
-          <input
-            type="month"
-            className="form-control"
-            value={selectedMonth}
-            onChange={e => setSelectedMonth(e.target.value)}
-            style={{ width: 'auto' }}
-          />
+          <MonthPicker value={selectedMonth} onChange={setSelectedMonth} />
           <Button
             variant="accent"
             leftIcon={<Plus size={16} />}

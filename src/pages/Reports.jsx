@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { BarChart2, AlertTriangle, TrendingDown, IndianRupee } from 'lucide-react';
+import MonthPicker from '../components/ui/MonthPicker';
 import Layout from '../components/layout/Layout';
 import { Card, CardHeader, CardBody } from '../components/ui/Card';
 import DataTable from '../components/ui/DataTable';
@@ -366,20 +367,7 @@ export default function Reports() {
             actions={
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <label style={{ fontSize: 13, fontWeight: 600, color: 'var(--color-gray-600)' }}>Month:</label>
-                <input
-                  type="month"
-                  value={selectedMonth}
-                  onChange={e => setSelectedMonth(e.target.value)}
-                  style={{
-                    border: '1px solid var(--color-gray-300)',
-                    borderRadius: 6,
-                    padding: '4px 8px',
-                    fontSize: 13,
-                    background: 'var(--color-bg-primary)',
-                    color: 'var(--color-gray-800)',
-                    cursor: 'pointer',
-                  }}
-                />
+                <MonthPicker value={selectedMonth} onChange={setSelectedMonth} />
               </div>
             }
           />

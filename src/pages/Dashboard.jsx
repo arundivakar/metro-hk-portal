@@ -5,6 +5,7 @@ import {
   Package, PackagePlus, PackageX, TrendingDown, ClipboardList, ClipboardCheck, CheckCircle2, ChevronRight,
   AlertTriangle, ArrowLeftRight, IndianRupee, CheckSquare, Clock, TrainFront, TrendingUp,
 } from 'lucide-react';
+import MonthPicker from '../components/ui/MonthPicker';
 import Layout from '../components/layout/Layout';
 import { Card, CardHeader, CardBody } from '../components/ui/Card';
 import DataTable from '../components/ui/DataTable';
@@ -485,8 +486,7 @@ function ALSDashboard() {
         <div className="als-side">
           <Card>
             <CardHeader title="Stock verification" icon={<ClipboardCheck size={18} />}>
-              <input type="month" className="form-control month-compact" aria-label="Verification month"
-                value={verificationsMonth} onChange={(e) => setVerificationsMonth(e.target.value)} />
+              <MonthPicker value={verificationsMonth} onChange={setVerificationsMonth} label="Verification month" className="month-compact" />
             </CardHeader>
             {isLoading || loadingVerifications ? <div className="home-loading"><Spinner size="lg" /></div> : (
               <CardBody>
@@ -582,13 +582,7 @@ function ALSDashboard() {
                   ₹{stationConsumption.reduce((sum, r) => sum + (toBillingQty(r.quantity_used, r.inventory_items?.unit, r.inventory_items?.rate_master?.nos_per_kg) * Number(r.inventory_items?.rate_master?.unit_rate || 0)), 0).toFixed(2)}
                 </div>
               </div>
-              <input 
-                type="month" 
-                className="form-control" 
-                style={{ width: 'auto' }}
-                value={modalMonth}
-                onChange={(e) => setModalMonth(e.target.value)}
-              />
+              <MonthPicker value={modalMonth} onChange={setModalMonth} />
             </div>
             <DataTable
               columns={[

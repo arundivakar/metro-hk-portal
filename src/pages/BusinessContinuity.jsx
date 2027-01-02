@@ -4,6 +4,7 @@ import {
   Archive, CheckCircle2, AlertTriangle, Loader2, Info,
   ChevronDown, ChevronUp, Server, FileText, RefreshCw,
 } from 'lucide-react';
+import MonthPicker from '../components/ui/MonthPicker';
 import Layout from '../components/layout/Layout';
 import { Card, CardHeader, CardBody } from '../components/ui/Card';
 import { KpiCard } from '../components/ui/Card';
@@ -372,12 +373,7 @@ function BusinessContinuityContent({ profile, alsGroupFilter }) {
             {timeMode === 'month' ? (
               <div className="form-group" style={{ margin: 0 }}>
                 <label className="form-label">Month</label>
-                <input
-                  type="month"
-                  className="form-control"
-                  value={selectedMonth}
-                  onChange={e => setSelectedMonth(e.target.value)}
-                />
+                <MonthPicker value={selectedMonth} onChange={setSelectedMonth} />
               </div>
             ) : (
               <div className="form-group" style={{ margin: 0 }}>

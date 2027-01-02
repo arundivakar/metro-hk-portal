@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ClipboardCheck, Download, Eye } from 'lucide-react';
 import toast from 'react-hot-toast';
+import MonthPicker from '../components/ui/MonthPicker';
 import Layout from '../components/layout/Layout';
 import { Card, CardHeader } from '../components/ui/Card';
 import DataTable from '../components/ui/DataTable';
@@ -174,8 +175,7 @@ export default function VerificationHistory() {
   return (
     <Layout title="Verification History" subtitle={isAls ? 'All stations' : selectedStation?.name}>
       <div className="filter-bar" style={{ marginBottom: 'var(--space-4)' }}>
-        <input type="month" className="form-control" style={{ width: 'auto' }} aria-label="Month"
-          value={month} onChange={(e) => setMonth(e.target.value)} />
+        <MonthPicker value={month} onChange={setMonth} placeholder="All months" />
         {month && <Button variant="outline" size="sm" onClick={() => setMonth('')}>All Months</Button>}
         {isAls && (
           <select className="form-control" style={{ width: 'auto' }} aria-label="Station" value={station} onChange={(e) => setStation(e.target.value)}>

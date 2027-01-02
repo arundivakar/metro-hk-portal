@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState, useMemo } from 'react';
+import MonthPicker from '../components/ui/MonthPicker';
 import Layout from '../components/layout/Layout';
 import { Card, CardHeader } from '../components/ui/Card';
 import DataTable from '../components/ui/DataTable';
@@ -400,12 +401,7 @@ export default function MonthlyBill() {
         <div style={{ display: 'flex', gap: '16px', alignItems: 'center' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <label style={{ fontSize: '13px', fontWeight: 600 }}>Month:</label>
-            <input 
-              type="month" 
-              className="form-control" 
-              value={selectedMonth} 
-              onChange={e => setSelectedMonth(e.target.value)}
-            />
+            <MonthPicker value={selectedMonth} onChange={setSelectedMonth} />
           </div>
           {role === ROLES.ALS && versions && (finalBill ? (
             <Button variant="outline" onClick={() => setConfirm('reopen')} disabled={!isReady}>

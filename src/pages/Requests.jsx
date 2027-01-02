@@ -12,7 +12,7 @@ import { useStationStore } from '../store/stationStore';
 import { useInventory } from '../hooks/useInventory';
 import { supabase } from '../lib/supabase';
 import { ROLES, PRIORITY, APPROVAL_THRESHOLD, ALS_GROUPS } from '../lib/constants';
-import { toBaseValue, toBillingQty, getDisplayUnit, formatStock, hasInvalidDecimals } from '../utils/units';
+import { toBaseValue, toBillingQty, getDisplayUnit, formatStock, quantityProblem } from '../utils/units';
 import { brandAndTender } from '../utils/itemLabel';
 import { showLoadError } from '../lib/loadError';
 import { formatDate } from '../utils/dateHelpers';
@@ -155,8 +155,9 @@ export default function Requests() {
       setError(`Only ${formatStock(selectedItemStock, selectedItem?.unit)} in stock at this station.`);
       return;
     }
-    if (hasInvalidDecimals(form.quantity, selectedItem?.unit)) {
-      setError('Enter a whole number. Items counted in Nos cannot have decimals.');
+    const problem = quantityProblem(form.quantity, selectedItem?.unit);
+    if (problem) {
+      setError(problem);
       return;
     }
     setSubmitting(true);

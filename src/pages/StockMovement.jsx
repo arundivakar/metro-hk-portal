@@ -1,7 +1,8 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { toDisplayValue, getDisplayUnit, hasInvalidDecimals, editedToBase } from '../utils/units';
+import { toDisplayValue, getDisplayUnit, quantityProblem, editedToBase } from '../utils/units';
 import SearchableSelect from '../components/ui/SearchableSelect';
 import { TrendingDown, Calendar, FileText, Calculator, History, Pencil, Trash2, Plus, Package } from 'lucide-react';
+import MonthPicker from '../components/ui/MonthPicker';
 import Layout from '../components/layout/Layout';
 import { Card, CardHeader } from '../components/ui/Card';
 import DataTable from '../components/ui/DataTable';
@@ -264,8 +265,8 @@ export default function StockMovement() {
     e.preventDefault();
     setError('');
     const finalQty = parseFloat(formQty);
-    if (!finalQty || finalQty <= 0) return setError('Enter a valid quantity.');
-    if (hasInvalidDecimals(finalQty, selectedItemForAction?.dbUnit || selectedItemForAction?.unit)) return setError('Enter a whole number. Items counted in Nos cannot have decimals.');
+    const problem = quantityProblem(finalQty, selectedItemForAction?.dbUnit || selectedItemForAction?.unit);
+    if (problem) return setError(problem);
     
     // Add a small tolerance (0.01) for floating point imprecision when comparing
     if (finalQty > (selectedItemForAction?.closing_stock_raw ?? 0) + 0.01) return setError('Not enough stock available.');
@@ -320,10 +321,9 @@ export default function StockMovement() {
     setError('');
     // Shown in Ltr / Kg / Nos, stored in ml / g / Nos
     const newQty = editedToBase(editForm.quantity_used, unitOf(editingLog));
-    if (!(newQty > 0)) return setError('Enter a valid quantity.');
-    if (newQty !== Number(editingLog.quantity_used) && hasInvalidDecimals(newQty, unitOf(editingLog))) {
-      return setError('Enter a whole number. Items counted in Nos cannot have decimals.');
-    }
+    // An unchanged quantity is accepted, so the date of an old entry can still be corrected
+    const problem = newQty !== Number(editingLog.quantity_used) && quantityProblem(editForm.quantity_used, unitOf(editingLog));
+    if (problem) return setError(problem);
     setSubmitting(true);
     try {
       const { error: err } = await supabase.rpc('fn_edit_consumption', {
@@ -419,11 +419,9 @@ export default function StockMovement() {
     for (const row of batchConsItems) {
       if (!row.item_id) return setBatchConsError('Please select an item for every row.');
       const qty = parseFloat(row.quantity);
-      if (!qty || qty <= 0) return setBatchConsError('Please enter a valid quantity for every row.');
       const item = items.find(i => i.id === row.item_id);
-      if (hasInvalidDecimals(qty, item?.unit)) {
-        return setBatchConsError(`Enter a whole number for '${item?.name || 'this item'}'. Items counted in Nos cannot have decimals.`);
-      }
+      const problem = quantityProblem(qty, item?.unit);
+      if (problem) return setBatchConsError(`${item?.name || 'Item'}: ${problem}`);
     }
 
     // Cumulative validation across repeated items in the same batch
@@ -565,12 +563,7 @@ export default function StockMovement() {
       actions={
         <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
           <label style={{ fontSize: '13px', fontWeight: 600 }}>Select Month:</label>
-          <input 
-            type="month" 
-            className="form-control" 
-            value={selectedMonth} 
-            onChange={e => setSelectedMonth(e.target.value)}
-          />
+          <MonthPicker value={selectedMonth} onChange={setSelectedMonth} />
           {/* Batch consumption: SC only */}
           {role === ROLES.SC && (
             <Button

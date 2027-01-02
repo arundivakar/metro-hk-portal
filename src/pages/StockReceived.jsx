@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { PackagePlus, Plus, Pencil, Trash2, ArrowLeftRight, Calendar, Warehouse, FileText, MessageSquare, Check, Package } from 'lucide-react';
+import MonthPicker from '../components/ui/MonthPicker';
 import Layout from '../components/layout/Layout';
 import { Card, CardHeader, CardBody, CardFooter } from '../components/ui/Card';
 import DataTable from '../components/ui/DataTable';
@@ -12,7 +13,7 @@ import { useStationStore } from '../store/stationStore';
 import { useInventory } from '../hooks/useInventory';
 import { supabase, fetchAll } from '../lib/supabase';
 import { ROLES, ALS_GROUPS, STATION_ORDER } from '../lib/constants';
-import { toDisplayValue, getDisplayUnit, toBaseValue, toBillingQty, hasInvalidDecimals, editedToBase } from '../utils/units';
+import { toDisplayValue, getDisplayUnit, toBaseValue, toBillingQty, quantityProblem, editedToBase } from '../utils/units';
 import { formatDate, localDate } from '../utils/dateHelpers';
 import { brandAndTender } from '../utils/itemLabel';
 import { showLoadError, throwIfFailed } from '../lib/loadError';
@@ -225,9 +226,8 @@ export default function StockReceived() {
       }
 
       const item = items.find(it => it.id === row.item_id);
-      if (hasInvalidDecimals(qty, item?.unit)) {
-        return `Row ${rowNum} (${item?.name || 'Item'}): Enter a whole number. Items counted in Nos cannot have decimals.`;
-      }
+      const problem = quantityProblem(qty, item?.unit);
+      if (problem) return `Row ${rowNum} (${item?.name || 'Item'}): ${problem}`;
 
       if (row.unit_rate !== '' && (isNaN(parseFloat(row.unit_rate)) || parseFloat(row.unit_rate) < 0)) {
         return `Row ${rowNum}: Unit rate must be zero or positive.`;
@@ -336,8 +336,9 @@ export default function StockReceived() {
     const selectedIstItem = items.find(i => i.id === istForm.item_id);
     const baseQty = toBaseValue(parseFloat(istForm.quantity), selectedIstItem?.unit || 'Nos');
 
-    if (!istForm.quantity || parseFloat(istForm.quantity) <= 0 || isNaN(parseFloat(istForm.quantity))) {
-      setError('Quantity must be a positive number greater than zero.');
+    const problem = quantityProblem(istForm.quantity, selectedIstItem?.unit);
+    if (problem) {
+      setError(problem);
       return;
     }
 
@@ -418,10 +419,9 @@ export default function StockReceived() {
     // Shown in Ltr / Kg / Nos, stored in ml / g / Nos
     const unit = editingLog.inventory_items?.unit || 'Nos';
     const newQty = editedToBase(editForm.quantity, unit);
-    if (!(newQty > 0)) return setError('Enter a valid quantity.');
-    if (newQty !== Number(editingLog.quantity) && hasInvalidDecimals(newQty, unit)) {
-      return setError('Enter a whole number. Items counted in Nos cannot have decimals.');
-    }
+    // An unchanged quantity is accepted, so the date of an old entry can still be corrected
+    const problem = newQty !== Number(editingLog.quantity) && quantityProblem(editForm.quantity, unit);
+    if (problem) return setError(problem);
     setSubmitting(true);
     try {
       const { error: err } = await supabase.rpc('fn_edit_stock_received', {
@@ -641,12 +641,7 @@ export default function StockReceived() {
       actions={
         <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
           <label style={{ fontSize: '13px', fontWeight: 600 }}>Select Month:</label>
-          <input
-            type="month"
-            className="form-control"
-            value={selectedMonth}
-            onChange={e => setSelectedMonth(e.target.value)}
-          />
+          <MonthPicker value={selectedMonth} onChange={setSelectedMonth} />
           {role === ROLES.SC && selectedStation?.code === 'PNCU' && (
             <Button variant="outline" leftIcon={<Plus size={16} />} onClick={() => { setShowNewItemForm(true); setError(''); }}>
               Add New Catalogue Item
