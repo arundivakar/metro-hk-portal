@@ -70,6 +70,14 @@ export function toBaseValue(value, unit) {
 }
 
 /**
+ * True when a quantity has decimals but the item is counted in Nos.
+ * The database refuses these too (migration 053).
+ */
+export function hasInvalidDecimals(value, unit) {
+  return getDisplayUnit(unit) === 'Nos' && !Number.isInteger(Number(value));
+}
+
+/**
  * Format a base-unit quantity for display with its correct display unit label.
  * @param {number} value  - quantity in base unit (ml / g / Nos)
  * @param {string} unit   - DB unit from inventory_items

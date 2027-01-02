@@ -12,7 +12,7 @@ import { useStationStore } from '../store/stationStore';
 import { useInventory } from '../hooks/useInventory';
 import { supabase, fetchAll } from '../lib/supabase';
 import { ROLES, ALS_GROUPS, STATION_ORDER } from '../lib/constants';
-import { toDisplayValue, getDisplayUnit, toBaseValue, toBillingQty } from '../utils/units';
+import { toDisplayValue, getDisplayUnit, toBaseValue, toBillingQty, hasInvalidDecimals } from '../utils/units';
 import { formatDate } from '../utils/dateHelpers';
 import toast from 'react-hot-toast';
 
@@ -219,6 +219,11 @@ export default function StockReceived() {
       if (!row.quantity || isNaN(qty) || qty <= 0) {
         const selected = items.find(item => item.id === row.item_id);
         return `Row ${rowNum} (${selected?.name || 'Item'}): Please enter a valid quantity greater than zero.`;
+      }
+
+      const item = items.find(it => it.id === row.item_id);
+      if (hasInvalidDecimals(qty, item?.unit)) {
+        return `Row ${rowNum} (${item?.name || 'Item'}): Enter a whole number. Items counted in Nos cannot have decimals.`;
       }
 
       if (row.unit_rate !== '' && (isNaN(parseFloat(row.unit_rate)) || parseFloat(row.unit_rate) < 0)) {
