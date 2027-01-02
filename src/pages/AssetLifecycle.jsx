@@ -108,8 +108,7 @@ export default function AssetLifecycle() {
     try {
       let query = supabase.from('station_inventory')
         .select('id, station_id, item_id, quantity_in_use, quantity_damaged, quantity_disposed, quantity_scrapped, last_updated, inventory_items!inner()')
-        .eq('inventory_items.category', 'Consumable')
-        .order('id'); // stable pages, so no row is skipped or counted twice
+        .eq('inventory_items.category', 'Consumable');
 
       if (!seesAllStations && selectedStation?.id) {
         query = query.eq('station_id', selectedStation.id);
@@ -118,7 +117,7 @@ export default function AssetLifecycle() {
       const [rowsRes, itemsRes, stationsRes] = await Promise.all([
         fetchAll(query),
         fetchAll(supabase.from('inventory_items')
-          .select('id, name, unit, category, rate_master(brand, tender_year, supplier)').order('id')),
+          .select('id, name, unit, category, rate_master(brand, tender_year, supplier)')),
         supabase.from('stations').select('id, code, name, is_active'),
       ]);
       const failed = rowsRes.error || itemsRes.error || stationsRes.error;

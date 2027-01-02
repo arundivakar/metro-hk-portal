@@ -32,7 +32,7 @@ const toItem = (r) => ({
 /** Items of a saved bill with the names, units and rates it was billed at. */
 export async function getSavedItems(billId) {
   const { data, error } = await fetchAll(
-    supabase.from('monthly_bill_items').select('*').eq('bill_id', billId).order('sl_no'));
+    supabase.from('monthly_bill_items').select('*').eq('bill_id', billId), ['sl_no']);
   if (error) throw error;
   return data.map(toItem);
 }
@@ -41,7 +41,7 @@ export async function getSavedItems(billId) {
 export async function getSavedLogs(billId, items) {
   const { data, error } = await fetchAll(
     supabase.from('monthly_bill_quantities').select('item_id, station_code, quantity')
-      .eq('bill_id', billId).order('item_id').order('station_code'));
+      .eq('bill_id', billId), ['item_id', 'station_code']);
   if (error) throw error;
   const byId = new Map(items.map((i) => [i.id, i]));
   return data.map((r) => ({

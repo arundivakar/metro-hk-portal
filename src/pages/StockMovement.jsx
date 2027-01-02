@@ -92,19 +92,21 @@ export default function StockMovement() {
         setCurrentStock(stockData ?? []);
 
         // Fetch received logs strictly AFTER or DURING this month
-        const { data: receivedData } = await supabase
+        const { data: receivedData, error: receivedErr } = await fetchAll(supabase
           .from('stock_received')
           .select('*')
           .eq('station_id', selectedStation.id)
-          .gte('received_date', startDate);
+          .gte('received_date', startDate));
+        if (receivedErr) throw receivedErr;
         setReceivedLogs(receivedData ?? []);
 
         // Fetch consumption logs strictly AFTER or DURING this month
-        const { data: consumedData } = await supabase
+        const { data: consumedData, error: consumedErr } = await fetchAll(supabase
           .from('consumption_logs')
           .select('*')
           .eq('station_id', selectedStation.id)
-          .gte('consumption_date', startDate);
+          .gte('consumption_date', startDate));
+        if (consumedErr) throw consumedErr;
         setConsumptionLogs(consumedData ?? []);
       } else if (role === ROLES.ALS) {
         let stockQuery = supabase.from('station_inventory').select('*, stations!inner(code)');
@@ -124,6 +126,8 @@ export default function StockMovement() {
           fetchAll(consumedQuery)
         ]);
         
+        const failed = sRes.error || rRes.error || cRes.error;
+        if (failed) throw failed;
         setCurrentStock(sRes.data ?? []);
         setReceivedLogs(rRes.data ?? []);
         setConsumptionLogs(cRes.data ?? []);

@@ -162,22 +162,30 @@ export default function ItemConsumptionAnalysis() {
 
         setStations(ordered);
 
-        // 3. Discover available FYs from consumption_logs for this item
-        const { data: dateData } = await supabase
+        // 3. Discover available FYs from this item's oldest and newest consumption dates
+        const edgeDate = (ascending) => supabase
           .from('consumption_logs')
           .select('consumption_date')
-          .eq('item_id', itemId);
+          .eq('item_id', itemId)
+          .order('consumption_date', { ascending })
+          .limit(1);
+        const [oldestRes, newestRes] = await Promise.all([edgeDate(true), edgeDate(false)]);
+        const fyStart = (row) => {
+          if (!row?.consumption_date) return null;
+          const [y, m] = row.consumption_date.split('-').map(Number);
+          return m >= 4 ? y : y - 1;
+        };
+        const firstFY = fyStart(oldestRes.data?.[0]);
+        const lastFY = fyStart(newestRes.data?.[0]);
 
         const discoveredFYs = new Set(['2026-27', '2025-26', '2024-25']);
         if (defaultCurrentFY) discoveredFYs.add(defaultCurrentFY);
 
-        (dateData || []).forEach((r) => {
-          if (r.consumption_date) {
-            const [y, m] = r.consumption_date.split('-').map(Number);
-            const sy = m >= 4 ? y : y - 1;
+        if (firstFY !== null && lastFY !== null) {
+          for (let sy = firstFY; sy <= lastFY; sy++) {
             discoveredFYs.add(`${sy}-${String(sy + 1).slice(-2)}`);
           }
-        });
+        }
 
         const sortedFYs = Array.from(discoveredFYs).sort().reverse();
         setAvailableFYs(sortedFYs);

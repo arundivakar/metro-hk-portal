@@ -10,7 +10,7 @@ import SearchableSelect from '../components/ui/SearchableSelect';
 import { useAuthStore } from '../store/authStore';
 import { useStationStore } from '../store/stationStore';
 import { useInventory } from '../hooks/useInventory';
-import { supabase } from '../lib/supabase';
+import { supabase, fetchAll } from '../lib/supabase';
 import { ROLES, ALS_GROUPS, STATION_ORDER } from '../lib/constants';
 import { toDisplayValue, getDisplayUnit, toBaseValue, toBillingQty } from '../utils/units';
 import { formatDate } from '../utils/dateHelpers';
@@ -117,8 +117,7 @@ export default function StockReceived() {
           .select('*, inventory_items(name,unit,rate_master(nos_per_kg,brand,tender_year)), stations!station_id(code,name), users_profile(full_name)')
           .gte('received_date', startDate)
           .lte('received_date', endDate)
-          .order('received_date', { ascending: false })
-          .limit(500);
+          .order('received_date', { ascending: false });
           
         const allowedStations = ALS_GROUPS[alsGroupFilter];
         if (allowedStations) {
@@ -126,9 +125,11 @@ export default function StockReceived() {
         }
 
         const [logsRes, stationsRes] = await Promise.all([
-          logsQuery,
+          fetchAll(logsQuery),
           supabase.from('stations').select('id,code,name').eq('is_active', true),
         ]);
+
+        if (logsRes.error) throw logsRes.error;
 
         // Exclude Opening Stock entries in JS (avoids broken .or() Supabase filter syntax)
         const rawLogs = (logsRes.data ?? []).filter(

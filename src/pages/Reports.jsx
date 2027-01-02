@@ -259,7 +259,7 @@ export default function Reports() {
         return;
       }
 
-      const { data: damageData, error } = await damageQuery;
+      const { data: damageData, error } = await fetchAll(damageQuery);
       if (error) throw error;
 
       const damageMap = {};

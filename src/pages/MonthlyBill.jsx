@@ -85,8 +85,7 @@ export default function MonthlyBill() {
         .from('consumption_logs')
         .select('*, inventory_items(name, unit, rate_master(brand, unit_rate, nos_per_kg, tender_year, supplier)), stations(code)')
         .gte('consumption_date', startDate)
-        .lte('consumption_date', endDate)
-        .order('id'); // stable pages, so no entry is skipped or counted twice
+        .lte('consumption_date', endDate);
       const { data: logsData, error: logsErr } = await fetchAll(logsQuery);
       if (logsErr) throw logsErr;
       if (isStale()) return;

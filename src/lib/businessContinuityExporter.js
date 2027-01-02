@@ -508,6 +508,9 @@ const BACKUP_TABLES = [
   { name: 'consumable_assets',    folder: '04_audit' },
   { name: 'asset_lifecycle_logs', folder: '04_audit' },
   { name: 'station_inventory',    folder: '05_snapshots' },
+  { name: 'monthly_bills',           folder: '06_final_bills' },
+  { name: 'monthly_bill_items',      folder: '06_final_bills', key: ['bill_id', 'item_id'] },
+  { name: 'monthly_bill_quantities', folder: '06_final_bills', key: ['bill_id', 'item_id', 'station_code'] },
 ];
 
 function jsonToCsv(rows) {
@@ -536,10 +539,10 @@ export async function generateAndDownloadMigrationZip(supabase, onProgress) {
 
   let totalRecords = 0;
   for (let i = 0; i < BACKUP_TABLES.length; i++) {
-    const { name, folder } = BACKUP_TABLES[i];
+    const { name, folder, key } = BACKUP_TABLES[i];
     if (onProgress) onProgress(name, i + 1, BACKUP_TABLES.length);
 
-    const { data, error } = await fetchAll(supabase.from(name).select('*'));
+    const { data, error } = await fetchAll(supabase.from(name).select('*'), key);
     if (error) throw new Error(`Table "${name}": ${error.message}`);
 
     const rows = data || [];
