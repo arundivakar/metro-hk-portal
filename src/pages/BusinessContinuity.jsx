@@ -53,7 +53,7 @@ const BACKUP_TABLES_INFO = [
   { folder: '01_master_data',   tables: ['stations', 'rate_master', 'inventory_items'] },
   { folder: '02_user_access',   tables: ['users_profile', 'user_stations'] },
   { folder: '03_transactions',  tables: ['stock_received', 'consumption_logs', 'consumable_requests', 'request_approvals'] },
-  { folder: '04_audit',         tables: ['stock_verifications', 'consumable_assets', 'asset_lifecycle_logs'] },
+  { folder: '04_audit',         tables: ['stock_verifications', 'stock_verification_reports', 'consumable_assets', 'asset_lifecycle_logs'] },
   { folder: '05_snapshots',     tables: ['station_inventory'] },
   { folder: '06_final_bills',   tables: ['monthly_bills', 'monthly_bill_items', 'monthly_bill_quantities'] },
 ];

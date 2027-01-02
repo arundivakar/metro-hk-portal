@@ -505,6 +505,7 @@ const BACKUP_TABLES = [
   { name: 'consumable_requests',  folder: '03_transactions' },
   { name: 'request_approvals',    folder: '03_transactions' },
   { name: 'stock_verifications',  folder: '04_audit' },
+  { name: 'stock_verification_reports', folder: '04_audit', key: ['verification_id'] },
   { name: 'consumable_assets',    folder: '04_audit' },
   { name: 'asset_lifecycle_logs', folder: '04_audit' },
   { name: 'station_inventory',    folder: '05_snapshots' },
@@ -520,7 +521,7 @@ function jsonToCsv(rows) {
     headers.join(','),
     ...rows.map(row =>
       headers.map(h => {
-        const v = row[h] == null ? '' : String(row[h]);
+        const v = row[h] == null ? '' : typeof row[h] === 'object' ? JSON.stringify(row[h]) : String(row[h]);
         return v.includes(',') || v.includes('"') || v.includes('\n')
           ? `"${v.replace(/"/g, '""')}"` : v;
       }).join(',')

@@ -107,6 +107,7 @@ export const NAV_ITEMS = {
     { path: '/requests', label: 'Requests', icon: 'ClipboardList' },
     { path: '/approvals', label: 'Approvals', icon: 'CheckSquare' },
     { path: '/assets', label: 'Asset Lifecycle', icon: 'Boxes' },
+    { path: '/verification-history', label: 'Verification History', icon: 'ClipboardCheck' },
     { path: '/reports', label: 'Reports', icon: 'BarChart2' },
   ],
   [ROLES.ALS]: [
@@ -118,6 +119,7 @@ export const NAV_ITEMS = {
     { path: '/requests', label: 'All Requests', icon: 'ClipboardList' },
     { path: '/approvals', label: 'Approvals', icon: 'CheckSquare' },
     { path: '/assets', label: 'Asset Lifecycle', icon: 'Boxes' },
+    { path: '/verification-history', label: 'Verification History', icon: 'ClipboardCheck' },
     { path: '/reports', label: 'Reports', icon: 'BarChart2' },
     { path: '/settings', label: 'Data Import', icon: 'Database' },
     { path: '/business-continuity', label: 'Business Continuity', icon: 'ShieldCheck' },

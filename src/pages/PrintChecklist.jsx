@@ -3,14 +3,13 @@ import { toDisplayValue, getDisplayUnit } from '../utils/units';
 import { supabase } from '../lib/supabase';
 import { useStationStore } from '../store/stationStore';
 import SignatureCanvas from 'react-signature-canvas';
-import { jsPDF } from 'jspdf';
-import 'jspdf-autotable';
 import toast from 'react-hot-toast';
 import {
   CheckCircle2, Circle, Search, ChevronDown, ChevronUp, ArrowUpDown,
   Save, ChevronRight, ChevronLeft, Package, Wrench, AlertTriangle, Trash2,
 } from 'lucide-react';
 import { formatDate, getVerificationPeriodInfo } from '../utils/dateHelpers';
+import { downloadVerificationPdf } from '../lib/verificationPdf';
 
 // ── Stage configuration ───────────────────────────────────────────────────────
 const STAGES = [
@@ -62,6 +61,16 @@ function fmtQty(qty, unit) {
   return disp === 'Nos' ? `${Math.round(v)} Nos` : `${v.toFixed(2)} ${disp}`;
 }
 
+// The signature is saved with the report, so it is stored as a small image
+function getSignatureImage(source) {
+  const width = Math.min(source.width, 320);
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = Math.max(1, Math.round(source.height * (width / source.width)));
+  canvas.getContext('2d').drawImage(source, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL('image/png');
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 export default function PrintChecklist() {
   const { selectedStation } = useStationStore();
@@ -88,6 +97,7 @@ export default function PrintChecklist() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const sigCanvas  = useRef(null);
   const autoTimer  = useRef(null);
+  const submitted  = useRef(false);          // stops auto-save from recreating the draft
   const saveFnRef  = useRef(null);           // stable ref for auto-save
   const periodInfo = getVerificationPeriodInfo(new Date());
 
@@ -227,7 +237,7 @@ export default function PrintChecklist() {
 
   // ── Save draft ────────────────────────────────────────────────────────────
   const saveDraft = useCallback(async (stageOverride, silent = false) => {
-    if (!selectedStation || isSubmitting) return;
+    if (!selectedStation || isSubmitting || (silent && submitted.current)) return;
     setIsSaving(true);
     try {
       const payload = {
@@ -306,7 +316,27 @@ export default function PrintChecklist() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // ── PDF generation (identical output to original) ─────────────────────────
+  // ── Saved with the verification and used to create the PDF, now or later ───
+  const buildReportItems = () => data.map(item => {
+    const vd = verificationData[item.item_id] || {};
+    return {
+      item_name:   item.item_name,
+      brand:       item.brand_name || '',
+      supplier:    item.supplier || '',
+      tender_year: item.tender_year || '',
+      category:    item.category,
+      unit:        item.unit,
+      stock:       Number(item.current_stock) || 0,
+      in_use:      item.in_use,
+      damaged:     item.partially_damaged,
+      disposed:    item.disposed,
+      verified:    STAGES.every(s =>
+        !getStageItems(s.id).some(i => i.item_id === item.item_id) || Boolean(vd[s.key]?.verified)),
+      remarks:     STAGES.map(s => vd[s.key]?.remark).filter(Boolean).join('; '),
+    };
+  });
+
+  // ── Submit: save the verification, then create its PDF ────────────────────
   const handleDownloadPdf = async () => {
     if (!verifierName.trim() || !empId.trim()) {
       toast.error('Please enter your Name and Employee ID'); return;
@@ -330,138 +360,50 @@ export default function PrintChecklist() {
     }
 
     setIsSubmitting(true);
+    let saved = false;
     try {
-      const doc   = new jsPDF('landscape');
-      const today = formatDate(new Date());
+      const items     = buildReportItems();
+      const signature = getSignatureImage(sigCanvas.current.getCanvas());
 
-      // Title
-      doc.setFontSize(18); doc.setFont('helvetica', 'bold');
-      doc.text('KOCHI METRO RAIL LIMITED', doc.internal.pageSize.getWidth() / 2, 15, { align: 'center' });
-      doc.setFontSize(12);
-      doc.text('KMRL-O&M-OPC-FOR-150', doc.internal.pageSize.getWidth() - 15, 10, { align: 'right' });
-      doc.setFontSize(10); doc.setFont('helvetica', 'normal');
-      doc.text('Revision No: 01', doc.internal.pageSize.getWidth() - 15, 15, { align: 'right' });
-
-      // Logo
-      await new Promise(resolve => {
-        const img = new Image();
-        img.crossOrigin = 'anonymous';
-        img.onload = () => {
-          try {
-            const cv = document.createElement('canvas');
-            cv.width = img.naturalWidth; cv.height = img.naturalHeight;
-            const ctx = cv.getContext('2d');
-            ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, cv.width, cv.height);
-            ctx.drawImage(img, 0, 0);
-            doc.addImage(cv.toDataURL('image/jpeg', 0.92), 'JPEG', 14, 5, 22, 22);
-          } catch (_) {}
-          resolve();
-        };
-        img.onerror = () => resolve();
-        img.src = '/kmrl_logo.png';
+      const { data: completedAt, error: saveErr } = await supabase.rpc('fn_save_stock_verification', {
+        p_station_id:    selectedStation.id,
+        p_verifier_name: verifierName.trim(),
+        p_emp_id:        empId.trim(),
+        p_month:         periodInfo.month,
+        p_period:        periodInfo.period,
+        p_items:         items,
+        p_signature:     signature,
       });
-
-      // Banner
-      doc.setFillColor(0, 150, 136);
-      doc.rect(14, 25, doc.internal.pageSize.getWidth() - 28, 8, 'F');
-      doc.setTextColor(255, 255, 255); doc.setFontSize(14); doc.setFont('helvetica', 'bold');
-      doc.text('CHECK LIST - 07 : CHEMICALS AND CONSUMABLES', doc.internal.pageSize.getWidth() / 2, 31, { align: 'center' });
-
-      doc.setTextColor(0, 0, 0); doc.setFontSize(10); doc.setFont('helvetica', 'normal');
-      doc.text(`Station: ${selectedStation.code}`, 15, 40);
-      doc.text(`Date: ${today}`, doc.internal.pageSize.getWidth() - 15, 40, { align: 'right' });
-
-      // Group by tender year
-      const grouped = {};
-      data.forEach(item => {
-        const yr = item.tender_year || 'UNSPECIFIED TENDER';
-        if (!grouped[yr]) grouped[yr] = [];
-        grouped[yr].push(item);
-      });
-      const tenderYears = Object.keys(grouped).sort((a, b) => b.localeCompare(a));
-
-      const tableBody = [];
-      tenderYears.forEach(yr => {
-        tableBody.push([{ content: `TENDER ${yr}`, colSpan: 11, styles: { fillColor: [240, 240, 240], fontStyle: 'bold', halign: 'center' } }]);
-        grouped[yr].forEach((item, idx) => {
-          const vd        = verificationData[item.item_id] || {};
-          const balance   = Number(item.current_stock) || 0;
-          const allVerif  = STAGES.every(s => {
-            const si = getStageItems(s.id);
-            if (!si.find(i => i.item_id === item.item_id)) return true;
-            return vd[s.key]?.verified;
-          });
-          const remarks = STAGES.map(s => vd[s.key]?.remark).filter(Boolean).join('; ');
-          const fmt = (qty) => fmtQty(qty, item.unit).replace(/ Nos$/, '');
-          tableBody.push([
-            idx + 1, item.item_name, item.brand_name || '', item.supplier || '', item.tender_year || '',
-            item.category === 'Consumable' ? fmt(item.in_use)            : '—',
-            item.category === 'Consumable' ? fmt(item.partially_damaged) : '—',
-            item.category === 'Consumable' ? fmt(item.disposed)          : '—',
-            fmt(balance), allVerif ? 'Yes' : 'No', remarks,
-          ]);
-        });
-      });
-
-      doc.autoTable({
-        startY: 45,
-        head: [
-          [
-            { content: 'Sl.\nNo', rowSpan: 2 }, { content: 'Cleaning Material', rowSpan: 2 },
-            { content: 'Brand', rowSpan: 2 },   { content: 'Supplier', rowSpan: 2 },
-            { content: 'Tender\nYear', rowSpan: 2 },
-            { content: 'Consumables', colSpan: 3, styles: { halign: 'center' } },
-            { content: 'Balance Stock\n(Ltr / Kg / Nos)', rowSpan: 2 },
-            { content: 'Verified', rowSpan: 2 }, { content: 'Remarks', rowSpan: 2 },
-          ],
-          ['In Good condition\n(Currently in Use)', 'Partially Damaged\nItems (Usable)', 'Disposed Items\n(Non-usable)'],
-        ],
-        body: tableBody,
-        theme: 'grid',
-        headStyles: { fillColor: [0, 150, 136], textColor: 255, halign: 'center', valign: 'middle', fontSize: 8 },
-        styles: { fontSize: 8, cellPadding: 2 },
-        columnStyles: {
-          0: { cellWidth: 10, halign: 'center' }, 4: { cellWidth: 15, halign: 'center' },
-          5: { cellWidth: 25, halign: 'center' }, 6: { cellWidth: 25, halign: 'center' },
-          7: { cellWidth: 25, halign: 'center' }, 8: { cellWidth: 25, halign: 'center' },
-          9: { cellWidth: 15, halign: 'center' },
-        },
-      });
-
-      // Signature section
-      const finalY = (doc.lastAutoTable?.finalY ?? 120) + 15;
-      if (finalY > doc.internal.pageSize.getHeight() - 40) doc.addPage();
-
-      const sigBase64 = sigCanvas.current.getCanvas().toDataURL('image/png');
-      doc.setFont('helvetica', 'bold');  doc.text('Verification Details:', 15, finalY);
-      doc.setFont('helvetica', 'normal');
-      doc.text(`Verified By (SC Name): ${verifierName}`, 15, finalY + 8);
-      doc.text(`Employee ID: ${empId}`, 15, finalY + 16);
-      doc.text('Signature:', 15, finalY + 24);
-      doc.addImage(sigBase64, 'PNG', 35, finalY + 15, 40, 20);
-
-      doc.save(`KMRL_Stock_Verification_${selectedStation.code}_${today.replace(/\//g, '-')}.pdf`);
-      toast.success('Checklist generated successfully!');
-
-      // Record completion
-      const { error: dbErr } = await supabase.from('stock_verifications').insert({
-        station_id:          selectedStation.id,
-        verifier_name:       verifierName.trim(),
-        emp_id:              empId.trim(),
-        verification_month:  periodInfo.month,
-        verification_period: periodInfo.period,
-      });
-      if (dbErr) toast.error('PDF saved but failed to log in database.');
-      else toast.success('Verification recorded!');
+      if (saveErr) {
+        console.error('Verification save error:', saveErr);
+        toast.error('The verification was not saved. Please check your connection and submit again.');
+        return;
+      }
+      toast.success('Verification recorded!');
 
       // Delete draft after successful submission
-      if (draftId) {
-        await supabase.from('verification_drafts').delete().eq('id', draftId);
-        setDraftId(null);
-      }
+      saved = true;
+      submitted.current = true;
+      await supabase.from('verification_drafts').delete()
+        .eq('station_id', selectedStation.id)
+        .eq('verification_period', periodInfo.period);
+      setDraftId(null);
+      fetchLastVerification();
+
+      await downloadVerificationPdf({
+        stationCode:  selectedStation.code,
+        completedAt,
+        verifierName: verifierName.trim(),
+        empId:        empId.trim(),
+        items,
+        signature,
+      });
+      toast.success('Checklist generated successfully!');
     } catch (err) {
       console.error('PDF Error:', err);
-      toast.error('Failed to generate PDF: ' + (err.message || 'Unknown error'));
+      toast.error(saved
+        ? 'Verification saved, but the PDF could not be created. Download it from Verification History.'
+        : 'Failed to submit: ' + (err.message || 'Unknown error'));
     } finally {
       setIsSubmitting(false);
     }

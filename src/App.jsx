@@ -22,6 +22,7 @@ import Reports from './pages/Reports';
 import MonthlyBill from './pages/MonthlyBill';
 import NotFound from './pages/NotFound';
 import PrintChecklist from './pages/PrintChecklist';
+import VerificationHistory from './pages/VerificationHistory';
 import DataInitialization from './pages/DataInitialization';
 import BusinessContinuity from './pages/BusinessContinuity';
 import ISTAudit from './pages/ISTAudit';
@@ -175,6 +176,15 @@ export default function App() {
           element={
             <ProtectedRoute allowedRoles={[ROLES.SC, ROLES.ALS, ROLES.HKTL]}>
               <PrintChecklist />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/verification-history"
+          element={
+            <ProtectedRoute allowedRoles={[ROLES.SC, ROLES.ALS]}>
+              <VerificationHistory />
             </ProtectedRoute>
           }
         />
