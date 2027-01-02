@@ -541,7 +541,45 @@ export async function fetchBookData(supabase, fromMonth) {
     if (error) throw new Error(`${names[i]}: ${error.message}`);
     data[names[i]] = rows;
   });
-  // A finalised month keeps the rates it was finalised with
+  return withSavedRates(data);
+}
+
+const COPY_PARTS = ['items', 'stations', 'stock', 'received', 'consumed', 'requests', 'approvals', 'lifecycle', 'verifications', 'bills', 'billItems'];
+const COPY_PAGE = 5000; // rows fn_full_copy_rows returns at a time
+
+/** The same as fetchBookData for the PNCU SC, who can read other stations only through this function */
+async function fetchBookDataForSc(supabase, fromMonth) {
+  const data = {};
+  await Promise.all(COPY_PARTS.map(async (part) => {
+    data[part] = [];
+    for (let after = ''; ;) {
+      const { data: page, error } = await supabase.rpc('fn_full_copy_rows', { p_part: part, p_from: `${fromMonth}-01`, p_after: after });
+      if (error) throw new Error(`${part}: ${error.message}`);
+      data[part].push(...page.map(({ r }) => r));
+      if (page.length < COPY_PAGE) return;
+      after = page[page.length - 1].k;
+    }
+  }));
+  data.approvals.sort((a, b) => a.acted_at.localeCompare(b.acted_at));
+  return withSavedRates(data);
+}
+
+/** PNCU SC: downloads both workbooks of every month of all stations */
+export async function downloadFullCopy(supabase, { userId, today, onProgress }) {
+  onProgress('Loading entries…');
+  const data = await fetchBookDataForSc(supabase, FIRST_MONTH);
+  const blob = await buildAllMonthsZip(data, monthsUntil(today.slice(0, 7)), today, (month) => onProgress(`Preparing ${monthShort(month)}…`));
+  const name = `Metro HK Sheets all months ${today}.zip`;
+  downloadBlob(blob, name);
+  await logExport(supabase, {
+    exportType: 'sheets_recovery', stationScope: 'ALL', monthScope: 'ALL MONTHS',
+    recordCount: data.received.length + data.consumed.length, fileSizeKb: Math.round(blob.size / 1024), userId,
+  });
+  return name;
+}
+
+/** A finalised month keeps the rates it was finalised with */
+function withSavedRates(data) {
   data.savedRates = {};
   [...data.bills].sort((a, b) => a.version - b.version).forEach((bill) => {
     data.savedRates[bill.bill_month.slice(0, 7)] = data.billItems.filter((row) => row.bill_id === bill.id);

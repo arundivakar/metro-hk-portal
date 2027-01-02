@@ -22,6 +22,7 @@ import Button from '../components/ui/Button';
 import { getVerificationPeriodInfo, formatDate, localDate } from '../utils/dateHelpers';
 import { showLoadError, throwIfFailed } from '../lib/loadError';
 import Alert from '../components/ui/Alert';
+import SaveCopyReminder from '../components/station/SaveCopyReminder';
 
 const formatRupees = (value) => `₹${value.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -201,6 +202,8 @@ function StationDashboard({ station }) {
           </div>
         </Alert>
       )}
+
+      {role === ROLES.SC && station?.code === 'PNCU' && <SaveCopyReminder />}
 
       <div className="stat-grid">
         <StatTile to="/inventory" tone="amber" icon={<AlertTriangle size={22} />} label="Running low"
