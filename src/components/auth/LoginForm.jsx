@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Eye, EyeOff, User, Lock, Train } from 'lucide-react';
 import Button from '../ui/Button';
 import Alert from '../ui/Alert';
+import { MetroLine } from '../layout/PageBanner';
 import { useAuthStore } from '../../store/authStore';
 
 export default function LoginForm({ onSuccess }) {
@@ -36,13 +37,18 @@ export default function LoginForm({ onSuccess }) {
   };
 
   return (
-    <div className="login-page">
+    <div className="login-page login-split">
+      <div className="login-intro">
+        <MetroLine className="login-line" />
+        <p className="login-org">Kochi Metro Rail Limited</p>
+        <h1>Housekeeping stock, station by station.</h1>
+        <p>Receipts, consumption, requests and verification for every metro station.</p>
+      </div>
+      <div className="login-side">
       <div className="login-card">
         {/* Logo */}
         <div className="login-logo">
-          <div className="login-logo-icon" style={{ background: 'transparent', padding: 0 }}>
-            <img src="/kmrl_logo.png" alt="KMRL Logo" style={{ width: '40px', height: '40px', objectFit: 'contain' }} />
-          </div>
+          <img src="/kmrl_logo.png" alt="KMRL Logo" className="login-logo-img" />
           <div>
             <div className="login-logo-title">Metro HK Portal</div>
             <div className="login-logo-sub">Housekeeping Inventory & Consumables</div>
@@ -141,10 +147,11 @@ export default function LoginForm({ onSuccess }) {
 
         <p style={{
           textAlign: 'center', marginTop: 'var(--space-6)',
-          fontSize: 'var(--font-size-xs)', color: 'var(--color-gray-400)',
+          fontSize: 'var(--font-size-xs)', color: 'var(--color-gray-500)',
         }}>
           Contact your system administrator if you need access.
         </p>
+      </div>
       </div>
     </div>
   );

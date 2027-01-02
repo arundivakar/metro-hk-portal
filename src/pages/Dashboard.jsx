@@ -1,14 +1,15 @@
 import React, { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { toDisplayValue, getDisplayUnit, toBillingQty } from '../utils/units';
 import {
-  Package, PackagePlus, TrendingDown, AlertTriangle,
-  ClipboardList, Clock, Activity, Building2, ShoppingCart, Layers, CheckCircle2,
+  Package, PackagePlus, PackageX, TrendingDown, ClipboardList, ClipboardCheck, CheckCircle2, ChevronRight,
+  AlertTriangle, ArrowLeftRight, IndianRupee, CheckSquare, Clock, TrainFront, TrendingUp,
 } from 'lucide-react';
 import Layout from '../components/layout/Layout';
-import { KpiCard } from '../components/ui/Card';
 import { Card, CardHeader, CardBody } from '../components/ui/Card';
 import DataTable from '../components/ui/DataTable';
-import { Badge, RequestStatusBadge } from '../components/ui/Badge';
+import { Badge } from '../components/ui/Badge';
+import Spinner from '../components/ui/Spinner';
 import { useAuthStore } from '../store/authStore';
 import { useStationStore } from '../store/stationStore';
 import { useInventory } from '../hooks/useInventory';
@@ -19,10 +20,29 @@ import Button from '../components/ui/Button';
 import { getVerificationPeriodInfo, formatDate } from '../utils/dateHelpers';
 import Alert from '../components/ui/Alert';
 
+const formatRupees = (value) => `₹${value.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+// Summary figure with its icon; a link when there is a page behind it
+function StatTile({ icon, tone, label, value, note, to }) {
+  const content = (
+    <>
+      <span className={`stat-icon ${tone}`}>{icon}</span>
+      <span className="stat-text">
+        <span className="stat-label">{label}</span>
+        <span className="stat-value">{value}</span>
+        <span className="stat-note">{note}</span>
+      </span>
+    </>
+  );
+  return to
+    ? <Link to={to} className="stat-tile">{content}<ChevronRight size={18} className="stat-arrow" /></Link>
+    : <div className="stat-tile">{content}</div>;
+}
+
 // ─── Station Dashboard (HKS / SC) ────────────────────────────────────────────
 function StationDashboard({ station }) {
   const { inventory, fetchInventory, getLowStockItems, isLoading } = useInventory(station?.id);
-  const [stats, setStats] = useState({ receivedCount: 0, consumedCount: 0, zeroStockCount: 0, todayIn: 0, todayOut: 0, pendingRequests: 0, recentTx: [] });
+  const [stats, setStats] = useState({ receivedCount: 0, consumedCount: 0, zeroStockCount: 0, pendingRequests: 0, recentTx: [] });
   const [loadingStats, setLoadingStats] = useState(true);
   const [isPeriodVerified, setIsPeriodVerified] = useState(false);
 
@@ -60,27 +80,26 @@ function StationDashboard({ station }) {
     setLoadingStats(true);
     try {
       const now = new Date();
-      const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
       const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
 
       const [received, consumedRes, requests, recentStock, recentConsumption, zeroStock] = await Promise.all([
-        supabase.from('stock_received').select('received_date', { count: 'exact' })
+        supabase.from('stock_received').select('id', { count: 'exact', head: true })
           .eq('station_id', sid).gte('received_date', monthStart)
           .or('supplier.neq.Opening Stock Initialization,supplier.is.null'),
-        supabase.from('consumption_logs').select('remarks', { count: 'exact', head: false })
+        supabase.from('consumption_logs').select('remarks')
           .eq('station_id', sid).gte('consumption_date', monthStart),
-        supabase.from('consumable_requests').select('id', { count: 'exact' })
+        supabase.from('consumable_requests').select('id', { count: 'exact', head: true })
           .eq('station_id', sid).in('status', ['pending', 'forwarded_als']),
         supabase.from('stock_received').select('id, quantity, received_date, created_at, inventory_items(name,unit)')
           .eq('station_id', sid).order('received_date', { ascending: false }).order('created_at', { ascending: false }).limit(10)
           .or('supplier.neq.Opening Stock Initialization,supplier.is.null'),
         supabase.from('consumption_logs').select('id, quantity_used, consumption_date, created_at, inventory_items(name,unit)')
           .eq('station_id', sid).order('consumption_date', { ascending: false }).order('created_at', { ascending: false }).limit(10),
-        supabase.from('station_inventory').select('id', { count: 'exact' })
+        supabase.from('station_inventory').select('id', { count: 'exact', head: true })
           .eq('station_id', sid).lte('current_stock', 0),
       ]);
 
-      // Count real consumptions in JS to avoid Postgres NULL filtering bug with .not()
+      // Transfers out are not consumption
       const consumedCount = (consumedRes.data ?? []).filter(r =>
         !r.remarks?.startsWith('Inter-Station Transfer Out') && !r.remarks?.startsWith('Depot Transfer Out')
       ).length;
@@ -105,7 +124,7 @@ function StationDashboard({ station }) {
           const qty = dispUnit === 'Nos' ? Math.round(dispVal) : dispVal.toFixed(2);
           return {
             id: r.id, type: 'out', item: r.inventory_items?.name ?? '—',
-            qty: `-${qty} ${dispUnit}`,
+            qty: `−${qty} ${dispUnit}`,
             date: r.consumption_date, time: r.created_at,
           };
         }),
@@ -114,15 +133,10 @@ function StationDashboard({ station }) {
         return dateDiff !== 0 ? dateDiff : new Date(b.time) - new Date(a.time);
       }).slice(0, 10);
 
-      const todayIn = txs.filter(t => t.type === 'in' && t.date === todayStr).length;
-      const todayOut = txs.filter(t => t.type === 'out' && t.date === todayStr).length;
-
       setStats({
         receivedCount: received.count ?? 0,
         consumedCount,
         zeroStockCount: zeroStock.count ?? 0,
-        todayIn,
-        todayOut,
         pendingRequests: requests.count ?? 0,
         recentTx: txs,
       });
@@ -133,62 +147,46 @@ function StationDashboard({ station }) {
     }
   };
 
-  const lowStock = getLowStockItems(inventory);
-  const totalItems = inventory.length;
+  // Low stock rule is unchanged; items already at zero are counted separately
+  const runningLow = getLowStockItems(inventory).filter((row) => Number(row.current_stock) > 0);
 
-  const txColumns = [
-    {
-      key: 'type', label: 'Type', width: 80,
-      render: (v) => (
-        <Badge variant={v === 'in' ? 'success' : 'warning'}>
-          {v === 'in' ? '▲ IN' : '▼ OUT'}
-        </Badge>
-      ),
-    },
-    { key: 'item', label: 'Item', sortable: true },
-    { key: 'qty', label: 'Quantity' },
-    { key: 'date', label: 'Date', render: (v) => formatDate(v) },
-  ];
+  const formatQty = (value, dbUnit) => {
+    const unit = getDisplayUnit(dbUnit ?? 'Nos');
+    const qty = toDisplayValue(value ?? 0, dbUnit ?? 'Nos');
+    return unit === 'Nos' ? `${Math.round(qty)} Nos` : `${qty.toFixed(2)} ${unit}`;
+  };
 
-  const lowStockColumns = [
-    { key: 'item', label: 'Item', sortable: true },
-    { key: 'current', label: 'Current Stock' },
-    { key: 'minimum', label: 'Min Level' },
-  ];
-
-  const lowStockData = lowStock.map((row) => {
-    const dbUnit   = row.unit ?? 'Nos';
-    const dispUnit = getDisplayUnit(dbUnit);
-    const curDisp  = toDisplayValue(row.current_stock, dbUnit);
-    const minDisp  = toDisplayValue(row.min_stock_level ?? 0, dbUnit);
-    const fmt = (v) => dispUnit === 'Nos' ? `${Math.round(v)} Nos` : `${v.toFixed(2)} ${dispUnit}`;
-    return {
-      id: row.item_id,
-      item: row.item_name ?? '—',
-      current: fmt(curDisp),
-      minimum: fmt(minDisp),
-      _rowClass: 'low-stock-row',
-    };
-  });
-
-  const { role, profile } = useAuthStore();
+  const { role } = useAuthStore();
   const isSC = role === ROLES.SC;
   
   const periodInfo = getVerificationPeriodInfo(new Date());
   const showVerificationReminder = isSC && periodInfo.isVerificationDay && !isPeriodVerified;
 
-  // Dynamic greeting
-  const hour = new Date().getHours();
-  let greeting = 'Good evening';
-  if (hour < 12) greeting = 'Good morning';
-  else if (hour < 17) greeting = 'Good afternoon';
-  const firstName = profile?.full_name?.split(' ')[0] || 'User';
+  const lowColumns = [
+    {
+      key: 'item_name', label: 'Item', sortable: true,
+      render: (v, r) => <div className="cell-main"><strong>{v ?? '—'}</strong><span>{[r.brand_name, r.tender_year].filter(Boolean).join(', ')}</span></div>,
+    },
+    { key: 'current_stock', label: 'In stock', render: (v, r) => <strong className="qty-low">{formatQty(v, r.unit)}</strong> },
+    { key: 'min_stock_level', label: 'Minimum', render: (v, r) => formatQty(v, r.unit) },
+    {
+      key: 'level', label: 'Level', width: 120,
+      render: (_, r) => <div className="level-bar"><span style={{ width: `${Math.min(100, (Number(r.current_stock) / Number(r.min_stock_level)) * 100)}%` }} /></div>,
+    },
+  ];
+
+  const txColumns = [
+    { key: 'item', label: 'Item', sortable: true, render: (v) => <strong>{v}</strong> },
+    { key: 'type', label: 'Type', render: (v) => <Badge variant={v === 'in' ? 'success' : 'warning'}>{v === 'in' ? 'Received' : 'Out'}</Badge> },
+    { key: 'qty', label: 'Quantity', render: (v, r) => <span className={r.type === 'in' ? 'qty-in' : ''}>{v}</span> },
+    { key: 'date', label: 'Date', render: (v) => formatDate(v) },
+  ];
 
   return (
     <>
       {showVerificationReminder && (
-        <Alert variant="warning" className="animate-fade-in" style={{ marginBottom: 'var(--space-4)' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <Alert variant="warning">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
             <div>
               <strong>Action Required:</strong> Today is the scheduled day for Stock Verification. Please generate the checklist and verify physical stock.
             </div>
@@ -199,119 +197,32 @@ function StationDashboard({ station }) {
         </Alert>
       )}
 
-      {/* Welcome Banner */}
-      {/* Welcome Banner */}
-<div className="dashboard-welcome animate-fade-in" style={{ marginBottom: 'var(--space-5)' }}>
-  <div style={{ flex: 1, minWidth: 0, zIndex: 2, position: 'relative' }}>
-    <div className="dashboard-welcome-title">{greeting}, {firstName}! 👋</div>
-    <div className="dashboard-welcome-sub">Here's your station overview for today</div>
-    <div className="dashboard-welcome-station">
-      <Building2 size={14} />
-      {station.code} — {station.name}
-    </div>
-    {isSC && (
-      <div style={{ marginTop: '0.75rem' }}>
-        <Button
-          variant="outline"
-          onClick={() => window.open('/stock-verification', '_blank')}
-          style={{ background: 'rgba(255,255,255,0.1)', color: 'white', borderColor: 'rgba(255,255,255,0.3)' }}
-        >
-          <ClipboardList size={16} /> Digital Stock Verification
-        </Button>
-      </div>
-    )}
-  </div>
-  {/* Hidden on mobile via CSS — takes up space and squeezes content on small screens */}
-  <Activity size={48} className="dashboard-hero-icon" style={{ opacity: 0.2, zIndex: 1, position: 'relative', flexShrink: 0 }} />
-</div>
-
-
-      {/* KPI Cards */}
-      <div className="kpi-grid">
-        <KpiCard
-          label="Receipts This Month"
-          value={loadingStats ? '…' : stats.receivedCount}
-          icon={<PackagePlus size={20} />}
-          colorClass="kpi-icon-success"
-          change="Stock received entries this month"
-        />
-        <KpiCard
-          label="Consumption Entries"
-          value={loadingStats ? '…' : stats.consumedCount}
-          icon={<ShoppingCart size={20} />}
-          colorClass="kpi-icon-warning"
-          change="Consumption logs this month"
-        />
-        <KpiCard
-          label="Zero Stock Items"
-          value={loadingStats ? '…' : stats.zeroStockCount}
-          icon={<Layers size={20} />}
-          colorClass={stats.zeroStockCount > 0 ? 'kpi-icon-danger' : 'kpi-icon-success'}
-          change={stats.zeroStockCount > 0 ? 'Items with no stock remaining' : 'All items have stock'}
-        />
-        <KpiCard
-          label="Low Stock Alerts"
-          value={isLoading ? '…' : lowStock.length}
-          icon={<AlertTriangle size={20} />}
-          colorClass={lowStock.length > 0 ? 'kpi-icon-danger' : 'kpi-icon-success'}
-          change={lowStock.length > 0 ? 'Items below minimum level' : 'All items well-stocked'}
-        />
-        <KpiCard
-          label="Pending Requests"
-          value={loadingStats ? '…' : stats.pendingRequests}
-          icon={<ClipboardList size={20} />}
-          colorClass="kpi-icon-info"
-          change="Awaiting approval"
-        />
+      <div className="stat-grid">
+        <StatTile to="/inventory" tone="amber" icon={<AlertTriangle size={22} />} label="Running low"
+          value={isLoading ? '…' : runningLow.length} note="At or below minimum" />
+        <StatTile to="/inventory" tone="red" icon={<PackageX size={22} />} label="Out of stock"
+          value={loadingStats ? '…' : stats.zeroStockCount} note="Items with no stock left" />
+        <StatTile to="/requests" tone="blue" icon={<ClipboardList size={22} />} label="Pending requests"
+          value={loadingStats ? '…' : stats.pendingRequests} note="Waiting for approval" />
+        <StatTile tone="teal" icon={<ArrowLeftRight size={22} />} label="Entries this month"
+          value={loadingStats ? '…' : stats.consumedCount + stats.receivedCount}
+          note={loadingStats ? '' : `${stats.consumedCount} consumption, ${stats.receivedCount} received`} />
       </div>
 
-      {/* Today's quick summary bar */}
-      {!loadingStats && (stats.todayIn > 0 || stats.todayOut > 0) && (
-        <div style={{ display: 'flex', gap: '0.75rem', marginBottom: 'var(--space-4)', flexWrap: 'wrap' }}>
-          {stats.todayIn > 0 && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', background: 'var(--color-success-50)', border: '1px solid var(--color-success-200)', borderRadius: '8px', padding: '6px 14px', fontSize: '0.82rem', fontWeight: 600, color: 'var(--color-success-700)' }}>
-              <CheckCircle2 size={14} /> {stats.todayIn} stock receipt{stats.todayIn > 1 ? 's' : ''} today
-            </div>
-          )}
-          {stats.todayOut > 0 && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', background: 'var(--color-warning-50)', border: '1px solid var(--color-warning-200)', borderRadius: '8px', padding: '6px 14px', fontSize: '0.82rem', fontWeight: 600, color: 'var(--color-warning-700)' }}>
-              <TrendingDown size={14} /> {stats.todayOut} consumption{stats.todayOut > 1 ? 's' : ''} today
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Two-column content */}
-      <div className="two-col-grid">
-        {/* Recent Transactions */}
+      <div className="home-tables">
         <Card>
-          <CardHeader title="Recent Transactions" icon={<Clock size={16} />} subtitle={`Latest ${stats.recentTx.length} entries`} />
-          <CardBody style={{ padding: 0 }}>
-            <DataTable
-              columns={txColumns}
-              data={stats.recentTx}
-              isLoading={loadingStats}
-              emptyTitle="No transactions yet"
-              emptyDesc="Stock received and consumption logs will appear here."
-            />
-          </CardBody>
+          <CardHeader title="Running low" icon={<AlertTriangle size={18} />}>
+            <Link to="/inventory" className="card-link">Open inventory<ChevronRight size={15} /></Link>
+          </CardHeader>
+          <DataTable columns={lowColumns} data={runningLow} rowKey="item_id" isLoading={isLoading} maxHeight="none"
+            emptyTitle="Nothing is running low" emptyDesc="Items in stock are above their minimum level." emptyIcon={<CheckCircle2 size={28} />} />
         </Card>
-
-        {/* Low Stock Alerts */}
         <Card>
-          <CardHeader
-            title="Low Stock Alerts"
-            icon={<AlertTriangle size={16} style={{ color: 'var(--color-warning-500)' }} />}
-          />
-          <CardBody style={{ padding: 0 }}>
-            <DataTable
-              columns={lowStockColumns}
-              data={lowStockData}
-              isLoading={isLoading}
-              emptyTitle="No low stock alerts"
-              emptyDesc="All items are above minimum stock levels."
-            />
-          </CardBody>
+          <CardHeader title="Recent transactions" icon={<Clock size={18} />}>
+            {isSC && <Link to="/stock-movement" className="card-link">Open log<ChevronRight size={15} /></Link>}
+          </CardHeader>
+          <DataTable columns={txColumns} data={stats.recentTx} isLoading={loadingStats} maxHeight="none"
+            emptyTitle="No transactions yet" emptyDesc="Stock received and consumption entries will appear here." />
         </Card>
       </div>
     </>
@@ -506,136 +417,106 @@ function ALSDashboard() {
     }
   };
 
+  const verifiedCodes = verifications.map((v) => v.station);
+  const unverifiedStations = stations.filter((s) => !verifiedCodes.includes(s.code));
+  const totalSpend = stations.reduce((sum, s) => sum + s.monthlySpend, 0);
+  const topStation = stations.reduce((top, s) => (s.monthlySpend > (top?.monthlySpend ?? 0) ? s : top), null);
+  const monthLabel = verificationsMonth
+    ? new Date(`${verificationsMonth}-01T00:00:00`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }) : 'no month selected';
+  // One row of the line for each ALS group
+  const lineSections = Object.entries(ALS_GROUPS)
+    .filter(([, codes]) => codes)
+    .map(([name, codes]) => ({ name, stations: stations.filter((s) => codes.includes(s.code)) }))
+    .filter((section) => section.stations.length > 0);
+
   return (
     <>
-      <div className="station-hero-banner animate-fade-in" style={{ marginBottom: 'var(--space-6)' }}>
-        <div className="station-hero-blobs"></div>
-        <div style={{ zIndex: 2, position: 'relative' }}>
-          <div className="station-hero-title">{role === ROLES.ALS ? 'ALS Dashboard' : 'HKTL Dashboard'} 📊</div>
-          <div className="station-hero-sub">Complete system overview — all 25 stations</div>
-        </div>
-        <Activity size={48} style={{ opacity: 0.2, zIndex: 1, position: 'relative' }} />
+      <div className="stat-grid">
+        <StatTile tone="teal" icon={<IndianRupee size={22} />} label="Spend this month"
+          value={isLoading ? '…' : formatRupees(totalSpend)} note={alsGroupFilter === 'ALL STATIONS' || role !== ROLES.ALS ? 'All stations' : alsGroupFilter} />
+        <StatTile to="/approvals" tone="amber" icon={<CheckSquare size={22} />} label="Pending approvals"
+          value={isLoading ? '…' : pendingApprovals} note="Waiting for action" />
+        <StatTile tone="blue" icon={<ClipboardCheck size={22} />} label="Stations verified"
+          value={isLoading || loadingVerifications ? '…' : `${stations.length - unverifiedStations.length} of ${stations.length}`} note={monthLabel} />
+        <StatTile tone="lime" icon={<TrendingUp size={22} />} label="Highest spend"
+          value={isLoading || !topStation ? '…' : topStation.code} note={topStation ? formatRupees(topStation.monthlySpend) : ''} />
       </div>
 
-      <div className="kpi-grid">
-        <KpiCard
-          label="Total Stations"
-          value={isLoading ? '…' : stations.length}
-          icon={<Building2 size={20} />}
-          colorClass="kpi-icon-primary"
-          change="Active metro stations"
-        />
-        <KpiCard
-          label="Pending Approvals"
-          value={isLoading ? '…' : pendingApprovals}
-          icon={<ClipboardList size={20} />}
-          colorClass={pendingApprovals > 0 ? 'kpi-icon-danger' : 'kpi-icon-success'}
-          change="Requests awaiting your action"
-        />
-      </div>
-
-      <div style={{ marginBottom: 'var(--space-6)' }}>
+      <div className="als-home">
         <Card>
-          <CardHeader title="All Stations Overview" icon={<Building2 size={16} />} />
-          <CardBody style={{ padding: 'var(--space-5)' }}>
-            {isLoading ? (
-              <div style={{ textAlign: 'center', padding: 'var(--space-8)' }}>Loading…</div>
-            ) : (
-              <div className="als-stations-grid">
-                {stations.map((s) => (
-                  <div 
-                    key={s.id} 
-                    className="als-station-chip" 
-                    style={{ cursor: 'pointer', transition: 'transform 0.1s' }}
-                    onClick={() => setSelectedStationDetail(s)}
-                    onMouseEnter={(e) => e.currentTarget.style.transform = 'translateY(-2px)'}
-                    onMouseLeave={(e) => e.currentTarget.style.transform = 'translateY(0)'}
-                  >
-                    <div className="als-station-info">
-                      <div className="als-station-code">{s.code}</div>
-                      <div className="als-station-name">{s.name}</div>
-                      <div className="als-station-stats" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 'var(--space-2)' }}>
-                        <div style={{ fontSize: 'var(--font-size-sm)', fontWeight: 600, color: 'var(--color-primary-700)' }}>
-                          ₹{s.monthlySpend.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                        </div>
-                        <Badge variant="primary">View Details</Badge>
-                      </div>
-                    </div>
+          <CardHeader title="Station spend this month" icon={<TrainFront size={18} />}>
+            <span className="card-hint">Select a station for its stock and consumption</span>
+          </CardHeader>
+          {isLoading ? <div className="home-loading"><Spinner size="lg" /></div> : (
+            <div className="line-map">
+              {lineSections.map((section) => (
+                <div key={section.name} className="line-section">
+                  <div className="line-head">
+                    <span>{section.name}</span>
+                    <strong>{formatRupees(section.stations.reduce((sum, s) => sum + s.monthlySpend, 0))}</strong>
                   </div>
-                ))}
-              </div>
-            )}
-          </CardBody>
-        </Card>
-      </div>
-
-      <div style={{ marginBottom: 'var(--space-6)' }}>
-        <Card>
-          <CardHeader title="Digital Stock Verifications Report" icon={<ClipboardList size={16} />} />
-          <CardBody style={{ padding: 'var(--space-5)' }}>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '1rem' }}>
-              <input
-                type="month"
-                className="form-control"
-                style={{ width: 'auto' }}
-                value={verificationsMonth}
-                onChange={(e) => setVerificationsMonth(e.target.value)}
-              />
-            </div>
-            <DataTable
-              columns={[
-                { key: 'station', label: 'Station' },
-                { key: 'period', label: 'Period' },
-                { key: 'verifier', label: 'Completed By' },
-                { key: 'empId', label: 'Emp ID' },
-                { key: 'date', label: 'Date' },
-                { key: 'time', label: 'Time' }
-              ]}
-              data={verifications}
-              isLoading={loadingVerifications}
-              emptyTitle="No verifications found"
-              emptyDesc={`No digital stock verifications recorded for ${verificationsMonth}.`}
-            />
-
-            {(() => {
-              const verifiedStationCodes = verifications.map(v => v.station);
-              const unverifiedStations = stations.filter(s => !verifiedStationCodes.includes(s.code));
-              
-              if (isLoading || loadingVerifications || stations.length === 0) return null;
-              
-              return (
-                <div style={{ marginTop: 'var(--space-6)', borderTop: '1px solid var(--color-border)', paddingTop: 'var(--space-4)' }}>
-                  <h4 style={{ fontSize: 'var(--font-size-sm)', fontWeight: 600, color: 'var(--color-gray-700)', marginBottom: 'var(--space-3)' }}>
-                    Stations Pending Verification ({unverifiedStations.length})
-                  </h4>
-                  {unverifiedStations.length === 0 ? (
-                    <div style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-success-600)', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                      <CheckCircle2 size={14} /> All stations have submitted verification for this period.
-                    </div>
-                  ) : (
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
-                      {unverifiedStations.map(s => (
-                        <div key={s.id} style={{ 
-                          background: 'var(--color-danger-50)', 
-                          color: 'var(--color-danger-700)',
-                          border: '1px solid var(--color-danger-200)',
-                          padding: '4px 8px',
-                          borderRadius: 'var(--radius-md)',
-                          fontSize: 'var(--font-size-xs)',
-                          fontWeight: 500
-                        }}>
-                          {s.code} - {s.name}
-                        </div>
-                      ))}
-                    </div>
-                  )}
+                  <div className="line-stops">
+                    {section.stations.map((s) => (
+                      <button key={s.id} type="button" className="line-stop" onClick={() => setSelectedStationDetail(s)} aria-label={`View details of ${s.name}`}>
+                        <span className="line-stop-code">{s.code}</span>
+                        <span className="line-stop-name">{s.name}</span>
+                        <span className="line-stop-spend">{formatRupees(s.monthlySpend)}</span>
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              );
-            })()}
-          </CardBody>
+              ))}
+            </div>
+          )}
         </Card>
+
+        <div className="als-side">
+          <Card>
+            <CardHeader title="Stock verification" icon={<ClipboardCheck size={18} />}>
+              <input type="month" className="form-control month-compact" aria-label="Verification month"
+                value={verificationsMonth} onChange={(e) => setVerificationsMonth(e.target.value)} />
+            </CardHeader>
+            {isLoading || loadingVerifications ? <div className="home-loading"><Spinner size="lg" /></div> : (
+              <CardBody>
+                <p className="verify-count"><strong>{stations.length - unverifiedStations.length}</strong> of {stations.length} stations verified</p>
+                <div className="verify-track"><span style={{ width: `${stations.length ? ((stations.length - unverifiedStations.length) / stations.length) * 100 : 0}%` }} /></div>
+                {unverifiedStations.length > 0 ? (
+                  <>
+                    <p className="verify-pending">Not yet verified</p>
+                    <div className="verify-chips">
+                      {unverifiedStations.map((s) => <span key={s.id} title={s.name}>{s.code}</span>)}
+                    </div>
+                  </>
+                ) : stations.length > 0 && (
+                  <p className="verify-done"><CheckCircle2 size={14} /> All stations are verified.</p>
+                )}
+                {role === ROLES.ALS && <Link to="/verification-history" className="verify-link">View reports<ChevronRight size={14} /></Link>}
+              </CardBody>
+            )}
+          </Card>
+        </div>
       </div>
 
+      {/* HKTL has no Verification History page, so the list stays here */}
+      {role === ROLES.HKTL && (
+        <Card>
+          <CardHeader title="Completed verifications" icon={<ClipboardCheck size={18} />} />
+          <DataTable
+            columns={[
+              { key: 'station', label: 'Station' },
+              { key: 'period', label: 'Period' },
+              { key: 'verifier', label: 'Completed By' },
+              { key: 'empId', label: 'Emp ID' },
+              { key: 'date', label: 'Date' },
+              { key: 'time', label: 'Time' },
+            ]}
+            data={verifications}
+            isLoading={loadingVerifications}
+            emptyTitle="No verifications found"
+            emptyDesc={`No digital stock verifications recorded for ${verificationsMonth}.`}
+          />
+        </Card>
+      )}
 
       <Modal
         isOpen={!!selectedStationDetail}
@@ -726,15 +607,26 @@ function ALSDashboard() {
 
 // ─── Dashboard Page ───────────────────────────────────────────────────────────
 export default function Dashboard() {
-  const { role } = useAuthStore();
+  const { role, profile } = useAuthStore();
   const { selectedStation } = useStationStore();
+  const navigate = useNavigate();
   const isGlobal = role === ROLES.ALS || role === ROLES.HKTL;
 
+  const now = new Date();
+  const hour = now.getHours();
+  const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+  const today = now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+
+  const actions = role === ROLES.SC ? (
+    <div>
+      <Button variant="outline" leftIcon={<ClipboardCheck size={16} />} onClick={() => window.open('/stock-verification', '_blank')}>Digital Stock Verification</Button>
+      <Button variant="outline" leftIcon={<PackagePlus size={16} />} onClick={() => navigate('/stock-received')}>Stock Received</Button>
+      <Button variant="accent" leftIcon={<TrendingDown size={16} />} onClick={() => navigate('/stock-movement')}>Consumption Log</Button>
+    </div>
+  ) : undefined;
+
   return (
-    <Layout
-      title={isGlobal ? (role === ROLES.ALS ? 'ALS Dashboard' : 'HKTL Dashboard') : 'Station Dashboard'}
-      subtitle={isGlobal ? (useStationStore().alsGroupFilter === 'ALL STATIONS' ? 'All stations overview' : `${useStationStore().alsGroupFilter} overview`) : selectedStation?.name}
-    >
+    <Layout title={`${greeting}, ${profile?.full_name?.split(' ')[0] || 'User'}`} subtitle={today} actions={actions}>
       {isGlobal ? <ALSDashboard /> : <StationDashboard station={selectedStation} />}
     </Layout>
   );

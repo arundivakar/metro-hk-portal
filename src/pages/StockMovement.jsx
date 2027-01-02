@@ -552,27 +552,25 @@ export default function StockMovement() {
             value={selectedMonth} 
             onChange={e => setSelectedMonth(e.target.value)}
           />
+          {/* Batch consumption: SC only */}
+          {role === ROLES.SC && (
+            <Button
+              variant="primary"
+              leftIcon={<Plus size={16} />}
+              onClick={() => {
+                setBatchConsItems([createBlankConsRow()]);
+                setBatchConsDate(today.toLocaleDateString('en-CA'));
+                setBatchConsError('');
+                setShowBatchConsumption(true);
+              }}
+            >
+              Log Consumption
+            </Button>
+          )}
         </div>
       }
     >
-      {/* Batch Consumption Button — SC only */}
-      {role === ROLES.SC && (
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 'var(--space-3)' }}>
-          <Button
-            variant="primary"
-            leftIcon={<Plus size={16} />}
-            onClick={() => {
-              setBatchConsItems([createBlankConsRow()]);
-              setBatchConsDate(today.toLocaleDateString('en-CA'));
-              setBatchConsError('');
-              setShowBatchConsumption(true);
-            }}
-          >
-            Log Consumption
-          </Button>
-        </div>
-      )}
-      <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-4)', borderBottom: '1px solid var(--color-border)' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', marginBottom: 'var(--space-4)', borderBottom: '1px solid var(--color-border)' }}>
         <button 
           className={`btn ${activeTab === 'aggregate' ? 'btn-primary' : 'btn-ghost'}`}
           onClick={() => setActiveTab('aggregate')}

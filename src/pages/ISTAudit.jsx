@@ -635,26 +635,16 @@ export default function ISTAudit() {
 
   // ── Render ────────────────────────────────────────────────────────────────
   return (
-    <Layout>
-      <div style={{ padding: '24px 28px' }}>
-        {/* Header */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 20 }}>
-          <div>
-            <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700 }}>IST Audit & Repair</h1>
-            <p style={{ margin: '4px 0 0', color: 'var(--color-gray-500)', fontSize: 13 }}>
-              ALS-only. Review and repair historical Inter-Station Transfer data problems.
-            </p>
-          </div>
-          <Button
-            variant="secondary"
-            leftIcon={<RefreshCw size={15} />}
-            onClick={loadAudit}
-            disabled={loading}
-          >
-            Refresh
-          </Button>
-        </div>
-
+    <Layout
+      title="IST Audit & Repair"
+      subtitle="ALS-only. Review and repair historical Inter-Station Transfer data problems."
+      actions={
+        <Button variant="outline" leftIcon={<RefreshCw size={15} />} onClick={loadAudit} disabled={loading}>
+          Refresh
+        </Button>
+      }
+    >
+      <div>
         {/* Tabs */}
         <div style={{ display: 'flex', gap: 0, borderBottom: '2px solid var(--color-gray-200)', marginBottom: 20 }}>
           {[

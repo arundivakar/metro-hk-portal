@@ -4,41 +4,47 @@
 /* ─── Design Tokens ──────────────────────────────────────────────────────────── */
 :root {
   /* ── Metro Kochi Colour Palette ── */
-  --color-primary-900: #002827;
-  --color-primary-800: #003c3a;
-  --color-primary-700: #005250;
-  --color-primary-600: #006f6c;
-  --color-primary-500: #009490;
-  --color-primary-400: #00b5b0;
-  --color-primary-300: #33c4bf;
-  --color-primary-200: #80dbd8;
-  --color-primary-100: #b3eceb;
-  --color-primary-50:  #e6f8f8;
+  --color-primary-900: #05262e;
+  --color-primary-800: #063540;
+  --color-primary-700: #07505a;
+  --color-primary-600: #017a7c;
+  --color-primary-500: #00938f;
+  --color-primary-400: #00b2b0;
+  --color-primary-300: #4cc9c6;
+  --color-primary-200: #9addda;
+  --color-primary-100: #cdeeec;
+  --color-primary-50:  #eaf6f6;
 
-  --color-accent-700: #6a7a1a;
-  --color-accent-600: #8ca127;
-  --color-accent-500: #b8d433;
+  --color-accent-700: #5f6e12;
+  --color-accent-600: #7d9119;
+  --color-accent-500: #c2d829;  /* KMRL logo lime */
   --color-accent-400: #c6dc5c;
   --color-accent-100: #f0f7d6;
 
   --color-success-700: #14532d;
   --color-success-600: #166534;
   --color-success-500: #22c55e;
+  --color-success-400: #4ade80;
   --color-success-200: #bbf7d0;
   --color-success-100: #dcfce7;
   --color-success-50:  #f0fdf4;
 
   --color-warning-700: #78350f;
   --color-warning-600: #92400e;
+  --color-warning-800: #78350f;
   --color-warning-500: #f59e0b;
+  --color-warning-400: #fbbf24;
   --color-warning-300: #fcd34d;
+  --color-warning-200: #fde68a;
   --color-warning-100: #fef3c7;
   --color-warning-50:  #fffbeb;
 
   --color-danger-700: #7f1d1d;
   --color-danger-600: #991b1b;
   --color-danger-500: #ef4444;
+  --color-danger-400: #f87171;
   --color-danger-300: #fca5a5;
+  --color-danger-200: #fecaca;
   --color-danger-100: #fee2e2;
   --color-danger-50:  #fff5f5;
 
@@ -46,21 +52,22 @@
   --color-info-600: #1d4ed8;
   --color-info-500: #3b82f6;
   --color-info-300: #93c5fd;
+  --color-info-200: #bfdbfe;
   --color-info-100: #dbeafe;
   --color-info-50:  #eff6ff;
 
   /* ── Neutrals ── */
-  --color-gray-950: #09090b;
-  --color-gray-900: #18181b;
-  --color-gray-800: #27272a;
-  --color-gray-700: #3f3f46;
-  --color-gray-600: #52525b;
-  --color-gray-500: #71717a;
-  --color-gray-400: #a1a1aa;
-  --color-gray-300: #d4d4d8;
-  --color-gray-200: #e4e4e7;
-  --color-gray-100: #f4f4f5;
-  --color-gray-50:  #fafafa;
+  --color-gray-950: #081a20;
+  --color-gray-900: #122b33;
+  --color-gray-800: #223b43;
+  --color-gray-700: #3a5159;
+  --color-gray-600: #51666d;
+  --color-gray-500: #66797f;
+  --color-gray-400: #94a4aa;
+  --color-gray-300: #c5d0d4;
+  --color-gray-200: #e1e8eb;
+  --color-gray-100: #eff3f5;
+  --color-gray-50:  #f6f8f9;
   --color-white:    #ffffff;
 
   /* ── Semantic shorthands ── */
@@ -71,29 +78,36 @@
   --color-border:         var(--color-gray-200);
   --color-border-subtle:  var(--color-gray-100);
   --color-border-focus:   var(--color-primary-400);
+  --color-surface:        var(--color-white);
+  --color-bg-primary:     var(--color-white);
+  --color-bg-subtle:      var(--color-gray-50);
+  --bg-subtle:            var(--color-gray-50);
+  --border-color:         var(--color-gray-300);
+  --text-muted:           var(--color-gray-500);
 
   /* ── Sidebar ── */
-  --sidebar-bg: #001e1d;
-  --sidebar-width: 256px;
+  --sidebar-bg: #073d48;
+  --sidebar-width: 248px;
   --sidebar-collapsed-width: 64px;
 
   /* ── Topbar ── */
-  --topbar-height: 60px;
+  --topbar-height: 64px;
   --topbar-bg: var(--color-white);
   --topbar-border: var(--color-gray-200);
 
   /* ── Content ── */
-  --content-bg: #f0f4f8;
+  --content-bg: #f5f7fb;
   --card-bg: var(--color-white);
   --card-border: var(--color-gray-200);
-  --card-radius: 10px;
-  --card-shadow: 0 1px 3px rgba(0,0,0,0.06), 0 1px 2px rgba(0,0,0,0.04);
-  --card-shadow-hover: 0 6px 20px rgba(0,0,0,0.09), 0 2px 6px rgba(0,0,0,0.06);
+  --card-radius: 14px;
+  --card-shadow: 0 1px 2px rgba(6,53,64,0.04), 0 6px 20px rgba(6,53,64,0.05);
+  --card-shadow-hover: 0 2px 4px rgba(6,53,64,0.06), 0 10px 28px rgba(6,53,64,0.10);
   --card-shadow-elevated: 0 4px 14px rgba(0,0,0,0.08), 0 1px 4px rgba(0,0,0,0.05);
 
   /* ── Typography ── */
   --font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --font-size-xs:   0.6875rem; /* 11px */
+  --font-family-base: var(--font-family);
+  --font-size-xs:   0.75rem;   /* 12px */
   --font-size-sm:   0.8125rem; /* 13px */
   --font-size-base: 0.9375rem; /* 15px */
   --font-size-md:   1rem;      /* 16px */
@@ -116,7 +130,7 @@
 
   /* ── Border Radius ── */
   --radius-sm: 4px;
-  --radius-md: 6px;
+  --radius-md: 8px;
   --radius-lg: 10px;
   --radius-xl: 14px;
   --radius-2xl: 18px;
@@ -196,7 +210,7 @@ button {
 }
 
 /* ─── Scrollbar ──────────────────────────────────────────────────────────────── */
-::-webkit-scrollbar { width: 4px; height: 4px; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb {
   background: var(--color-gray-300);
@@ -261,6 +275,11 @@ button {
   outline: 2px solid var(--color-primary-400);
   outline-offset: 2px;
   border-radius: var(--radius-sm);
+}
+
+/* ─── Reduced motion ─────────────────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
 
 /* ─── Selection ──────────────────────────────────────────────────────────────── */

@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toDisplayValue, getDisplayUnit, toDBUnit } from '../utils/units';
-import { Package, Search, AlertTriangle, ClipboardList, Pencil } from 'lucide-react';
+import { Package, Search, AlertTriangle, ClipboardList, Pencil, RotateCcw } from 'lucide-react';
 import Layout from '../components/layout/Layout';
-import { Card, CardHeader, CardBody } from '../components/ui/Card';
+import { Card, CardHeader } from '../components/ui/Card';
 import DataTable from '../components/ui/DataTable';
 import { Badge } from '../components/ui/Badge';
 import Alert from '../components/ui/Alert';
@@ -17,6 +17,12 @@ import Button from '../components/ui/Button';
 import toast from 'react-hot-toast';
 import { formatDate } from '../utils/dateHelpers';
 
+const NO_FILTERS = { category: 'All', tenderYear: 'All', brand: 'All', stock: 'All' };
+const brandOf = (row) => row.brand_name?.trim() || 'Not specified';
+const tenderOf = (row) => row.tender_year?.trim() || 'Not specified';
+
+// Distinct values for a filter list; "DIVERSY" and "Diversy" count as one
+const distinct = (values) => [...new Map(values.map((v) => [v.toLowerCase(), v])).values()];
 
 export default function Inventory() {
   const { role } = useAuthStore();
@@ -25,7 +31,7 @@ export default function Inventory() {
   // Edit permission: SC user at PNCU station only (HKTL is read-only on rates, see migration 047)
   const canEditMaster = role === ROLES.SC && selectedStation?.code === 'PNCU';
   const [search, setSearch] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState('All');
+  const [filters, setFilters] = useState(NO_FILTERS);
   const [allStationsInventory, setAllStationsInventory] = useState([]);
   const [alsLoading, setAlsLoading] = useState(false);
 
@@ -173,7 +179,7 @@ export default function Inventory() {
   const rawData = (role === ROLES.ALS || role === ROLES.HKTL) ? allStationsInventory : inventory;
   const isLoadingData = (role === ROLES.ALS || role === ROLES.HKTL) ? alsLoading : isLoading;
 
-  let filteredData = rawData.filter((row) => {
+  const listedData = rawData.filter((row) => {
     // Completely hide items before 2024-25 from the Inventory tab
     const tYearStr = row.tender_year || '';
     if (tYearStr.toLowerCase().includes('before 2024')) {
@@ -183,11 +189,25 @@ export default function Inventory() {
     if (match && parseInt(match[1], 10) < 2024) {
       return false;
     }
+    return true;
+  });
 
+  const brandOptions = distinct(listedData.map(brandOf)).sort((a, b) => a.localeCompare(b));
+  const tenderOptions = distinct(listedData.map(tenderOf)).sort((a, b) => b.localeCompare(a));
+
+  const isOverview = role === ROLES.ALS || role === ROLES.HKTL;
+  const filteredData = listedData.filter((row) => {
     const name = (row.item_name ?? '').toLowerCase();
     const matchSearch = !search || name.includes(search.toLowerCase());
-    const matchCategory = categoryFilter === 'All' || row.category === categoryFilter;
-    return matchSearch && matchCategory;
+    const matchCategory = filters.category === 'All' || row.category === filters.category;
+    const matchTender = filters.tenderYear === 'All' || tenderOf(row).toLowerCase() === filters.tenderYear.toLowerCase();
+    const matchBrand = filters.brand === 'All' || brandOf(row).toLowerCase() === filters.brand.toLowerCase();
+    const inStock = Number(row.current_stock) > 0;
+    const matchStock = filters.stock === 'All'
+      || (filters.stock === 'in' && inStock)
+      || (filters.stock === 'low' && inStock && row.is_low_stock)
+      || (filters.stock === 'out' && !inStock);
+    return matchSearch && matchCategory && matchTender && matchBrand && matchStock;
   });
 
   const displayData = filteredData.map((row) => {
@@ -205,7 +225,8 @@ export default function Inventory() {
       unit: dispUnit,
       dbUnit,
       tender_year: row.tender_year ?? '—',
-      brand_name: row.brand_name ?? '—',
+      brand: brandOf(row),
+      tender: tenderOf(row),
       unit_rate: row.unit_rate ? `₹${row.unit_rate}` : '—',
       current_stock: displayVal,
       current_stock_display: dispUnit === 'Nos'
@@ -259,6 +280,7 @@ export default function Inventory() {
       render: (v, row) => {
         const isSC = role === ROLES.SC;
         return (
+          <div className="cell-main" style={{ minWidth: 190 }}>
           <Link
             to={
               isSC
@@ -281,11 +303,11 @@ export default function Inventory() {
           >
             {v}
           </Link>
+          <span>Brand: {row.brand} | Tender: {row.tender}</span>
+          </div>
         );
       },
     },
-    { key: 'tender_year', label: 'Tender Year' },
-    { key: 'brand_name', label: 'Brand Name' },
     { key: 'unit_rate', label: 'Rate (incl. GST)' },
     {
       key: 'category', label: 'Category',
@@ -320,23 +342,73 @@ export default function Inventory() {
     }] : []),
   ];
 
+  const isFiltered = search !== '' || Object.keys(NO_FILTERS).some((key) => filters[key] !== 'All');
+  const filterFields = [
+    { key: 'tenderYear', label: 'Tender year', all: 'All years', options: tenderOptions.map((v) => [v, v]) },
+    { key: 'brand', label: 'Brand', all: 'All brands', options: brandOptions.map((v) => [v, v]) },
+    { key: 'category', label: 'Category', all: 'All categories', options: ['Chemical', 'Consumable', 'Disposable'].map((v) => [v, v]) },
+    {
+      key: 'stock', label: 'Stock', all: 'All stock levels',
+      // Minimum levels are per station, so the all-station list has no "running low"
+      options: [['in', 'In stock'], ...(isOverview ? [] : [['low', 'Running low']]), ['out', 'Out of stock']],
+    },
+  ];
+
   return (
     <Layout
       title={(role === ROLES.ALS || role === ROLES.HKTL) ? 'All Station Inventory' : 'Inventory'}
       subtitle={(role === ROLES.ALS || role === ROLES.HKTL) ? 'Stock levels across all 25 stations' : selectedStation?.name}
     >
       {lowStockCount > 0 && (
-        <Alert variant="warning" className="animate-fade-in" style={{ marginBottom: 'var(--space-4)' }}>
+        <Alert variant="warning" className="animate-fade-in">
           <strong>{lowStockCount} item{lowStockCount > 1 ? 's' : ''}</strong> below minimum stock level.
           Highlighted in yellow below.
         </Alert>
       )}
 
+      <div className="filter-panel">
+        <div className="filter-field filter-field-wide">
+          <label htmlFor="inventory-search">Search</label>
+          <div className="search-input-wrapper">
+            <Search size={15} className="search-input-icon" />
+            <input
+              id="inventory-search"
+              type="search"
+              className="search-input"
+              placeholder="Search items…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+        </div>
+        {filterFields.map(({ key, label, all, options }) => (
+          <div key={key} className="filter-field">
+            <label htmlFor={`filter-${key}`}>{label}</label>
+            <select
+              id={`filter-${key}`}
+              className="form-control"
+              value={filters[key]}
+              onChange={(e) => setFilters((prev) => ({ ...prev, [key]: e.target.value }))}
+            >
+              <option value="All">{all}</option>
+              {options.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+            </select>
+          </div>
+        ))}
+        <Button
+          variant="outline"
+          leftIcon={<RotateCcw size={15} />}
+          disabled={!isFiltered}
+          onClick={() => { setSearch(''); setFilters(NO_FILTERS); }}
+        >
+          Reset
+        </Button>
+      </div>
+
       <Card>
         <CardHeader
-          title="Inventory Stock Levels"
+          title={<>Inventory Stock Levels <Badge variant="accent">{displayData.length} items</Badge></>}
           icon={<Package size={16} />}
-          subtitle={`${displayData.length} items`}
           action={
             <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
               <Button variant="outline" onClick={() => window.open('/stock-verification', '_blank')}>
@@ -345,40 +417,14 @@ export default function Inventory() {
             </div>
           }
         />
-        <CardBody>
-          {/* Filter Bar */}
-          <div className="filter-bar">
-            <div className="search-input-wrapper">
-              <Search size={15} className="search-input-icon" />
-              <input
-                id="inventory-search"
-                type="search"
-                className="search-input"
-                placeholder="Search items…"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-            </div>
-            <select
-              id="category-filter"
-              className="form-control"
-              style={{ width: 'auto' }}
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-            >
-              <option value="All">All Categories</option>
-              <option value="Chemical">Chemical</option>
-              <option value="Consumable">Consumable</option>
-              <option value="Disposable">Disposable</option>
-            </select>
-          </div>
-        </CardBody>
         <DataTable
           columns={columns}
           data={displayData}
           isLoading={isLoadingData}
-          emptyTitle="No inventory items"
-          emptyDesc="No inventory data found. Add items to rate master and assign to stations."
+          emptyTitle={isFiltered ? 'No matching items' : 'No inventory items'}
+          emptyDesc={isFiltered
+            ? 'No items match these filters. Change or reset them to see more.'
+            : 'No inventory data found. Add items to rate master and assign to stations.'}
           emptyIcon={<Package size={28} />}
         />
       </Card>

@@ -495,7 +495,7 @@ export default function AssetLifecycle() {
         </div>
       </div>
 
-      <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-4)', borderBottom: '1px solid var(--color-border)' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', marginBottom: 'var(--space-4)', borderBottom: '1px solid var(--color-border)' }}>
         <button 
           className={`btn ${activeTab === 'assets' ? 'btn-primary' : 'btn-ghost'}`}
           onClick={() => setActiveTab('assets')}

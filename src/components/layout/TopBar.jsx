@@ -1,34 +1,27 @@
 import React from 'react';
-import { Bell, MapPin, RefreshCw, Menu } from 'lucide-react';
+import { MapPin, RefreshCw, Menu } from 'lucide-react';
 import { useAuthStore } from '../../store/authStore';
 import { useStationStore } from '../../store/stationStore';
 import { ROLES, ALS_GROUPS } from '../../lib/constants';
 
 /**
- * TopBar — UI polished. Zero logic/prop/API changes.
+ * TopBar — menu button, working station or ALS group, and the signed-in user.
  */
-export default function TopBar({ title, subtitle, actions, onChangeStation, onMenuClick }) {
-  const { role } = useAuthStore();
+export default function TopBar({ onChangeStation, onMenuClick }) {
+  const { role, profile } = useAuthStore();
   const { selectedStation, alsGroupFilter, setAlsGroupFilter } = useStationStore();
 
   const showStation = role !== ROLES.ALS && selectedStation;
 
+  const userName = profile?.full_name ?? profile?.employee_id ?? 'User';
+
   return (
     <header className="topbar">
       <div className="topbar-left">
-        {onMenuClick && (
-          <button
-            className="btn btn-ghost topbar-menu-btn"
-            onClick={onMenuClick}
-            aria-label="Open navigation"
-          >
-            <Menu size={19} />
-          </button>
-        )}
-        <div style={{ minWidth: 0, flex: 1 }}>
-          <div className="topbar-title">{title}</div>
-          {subtitle && <div className="topbar-subtitle">{subtitle}</div>}
-        </div>
+        <button className="topbar-menu-btn" onClick={onMenuClick} aria-label="Toggle menu">
+          <Menu size={20} />
+        </button>
+        <span className="topbar-org">Kochi Metro Rail Limited</span>
       </div>
 
       <div className="topbar-right">
@@ -89,22 +82,13 @@ export default function TopBar({ title, subtitle, actions, onChangeStation, onMe
           </div>
         )}
 
-        {/* Notification bell */}
-        <button
-          className="btn btn-ghost btn-sm"
-          style={{ padding: '6px', borderRadius: '50%' }}
-          title="Notifications"
-          aria-label="Notifications"
-        >
-          <Bell size={15} />
-        </button>
-
-        {/* Page-level actions */}
-        {actions && (
-          <div style={{ display: 'flex', gap: 'var(--space-2)', alignItems: 'center' }}>
-            {actions}
-          </div>
-        )}
+        <div className="topbar-user">
+          <span className="topbar-avatar">{(userName[0] ?? '?').toUpperCase()}</span>
+          <span className="topbar-user-text">
+            <span className="topbar-user-name">{userName}</span>
+            <span className="topbar-user-role">{role}</span>
+          </span>
+        </div>
       </div>
     </header>
   );

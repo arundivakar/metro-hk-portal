@@ -1,9 +1,9 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, Package, PackagePlus, TrendingDown,
   ClipboardList, CheckSquare, Boxes, BarChart2,
-  ChevronLeft, ChevronRight, LogOut, Train, Database, Warehouse, GitMerge, ClipboardCheck,
+  LogOut, Database, Warehouse, GitMerge, ClipboardCheck, ShieldCheck,
 } from 'lucide-react';
 import { useAuthStore } from '../../store/authStore';
 import { useStationStore } from '../../store/stationStore';
@@ -11,21 +11,11 @@ import { NAV_ITEMS, ROLES } from '../../lib/constants';
 
 const ICON_MAP = {
   LayoutDashboard, Package, PackagePlus, TrendingDown,
-  ClipboardList, CheckSquare, Boxes, BarChart2, Database, Warehouse, GitMerge, ClipboardCheck,
+  ClipboardList, CheckSquare, Boxes, BarChart2, Database, Warehouse, GitMerge, ClipboardCheck, ShieldCheck,
 };
 
-function getInitials(name = '') {
-  return name
-    .split(' ')
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w[0].toUpperCase())
-    .join('');
-}
-
-export default function Sidebar({ mobileOpen, setMobileOpen }) {
-  const [collapsed, setCollapsed] = useState(false);
-  const { profile, role, logout } = useAuthStore();
+export default function Sidebar({ collapsed, mobileOpen, setMobileOpen }) {
+  const { role, logout } = useAuthStore();
   const { selectedStation, clearStation } = useStationStore();
   const navigate = useNavigate();
 
@@ -56,11 +46,10 @@ export default function Sidebar({ mobileOpen, setMobileOpen }) {
       >
         {/* Brand */}
         <div className="sidebar-brand">
-          <div className="sidebar-brand-icon" style={{ background: 'transparent', padding: 0 }}>
+          <div className="sidebar-brand-icon">
             <img
               src="/kmrl_logo.png"
               alt="KMRL Logo"
-              style={{ width: '26px', height: '26px', objectFit: 'contain' }}
             />
           </div>
           {!collapsed && (
@@ -70,14 +59,6 @@ export default function Sidebar({ mobileOpen, setMobileOpen }) {
             </div>
           )}
         </div>
-
-        {/* Station Badge — HKS / SC only */}
-        {role !== ROLES.ALS && selectedStation && !collapsed && (
-          <div className="sidebar-station-badge">
-            <div className="sidebar-station-code">{selectedStation.code}</div>
-            <div className="sidebar-station-name">{selectedStation.name}</div>
-          </div>
-        )}
 
         {/* Navigation */}
         <nav className="sidebar-nav" aria-label="Main navigation">
@@ -94,7 +75,7 @@ export default function Sidebar({ mobileOpen, setMobileOpen }) {
                 onClick={() => setMobileOpen(false)}
               >
                 <span className="sidebar-nav-icon">
-                  {IconComponent && <IconComponent size={17} />}
+                  {IconComponent && <IconComponent size={18} />}
                 </span>
                 {!collapsed && (
                   <span className="sidebar-nav-text">{item.label}</span>
@@ -104,40 +85,12 @@ export default function Sidebar({ mobileOpen, setMobileOpen }) {
           })}
         </nav>
 
-        {/* User Footer */}
         <div className="sidebar-footer">
-          <div className="sidebar-user">
-            <div className="sidebar-user-avatar">
-              {getInitials(profile?.full_name ?? profile?.employee_id ?? '?')}
-            </div>
-            {!collapsed && (
-              <div className="sidebar-user-info">
-                <div className="sidebar-user-name">
-                  {profile?.full_name ?? profile?.employee_id ?? 'User'}
-                </div>
-                <div className="sidebar-user-role">{role}</div>
-              </div>
-            )}
-            <button
-              className="sidebar-logout-btn"
-              onClick={handleLogout}
-              title="Logout"
-              aria-label="Logout"
-            >
-              <LogOut size={15} />
-            </button>
-          </div>
+          <button className="sidebar-nav-item" onClick={handleLogout} title={collapsed ? 'Log out' : undefined} aria-label="Log out">
+            <span className="sidebar-nav-icon"><LogOut size={18} /></span>
+            {!collapsed && <span className="sidebar-nav-text">Log out</span>}
+          </button>
         </div>
-
-        {/* Collapse Toggle */}
-        <button
-          className="sidebar-toggle"
-          onClick={() => setCollapsed((c) => !c)}
-          aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          title={collapsed ? 'Expand' : 'Collapse'}
-        >
-          {collapsed ? <ChevronRight size={12} /> : <ChevronLeft size={12} />}
-        </button>
       </aside>
     </>
   );
