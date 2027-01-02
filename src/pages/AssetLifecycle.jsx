@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo, useRef } from 'react';
-import { Boxes, Plus, ChevronRight, History, PackagePlus, Pencil, Trash2, Search } from 'lucide-react';
+import { Boxes, Plus, ChevronRight, History, PackagePlus, Pencil, Trash2, Search, ArrowRightLeft } from 'lucide-react';
 import Layout from '../components/layout/Layout';
 import { Card, CardHeader } from '../components/ui/Card';
 import DataTable from '../components/ui/DataTable';
@@ -14,6 +14,7 @@ import { ROLES, ASSET_STATUS, ASSET_STATUS_LABELS, ALS_GROUPS, STATION_ORDER } f
 import { formatDate, localDate } from '../utils/dateHelpers';
 import { brandAndTender } from '../utils/itemLabel';
 import ItemName from '../components/ui/ItemName';
+import SearchableSelect from '../components/ui/SearchableSelect';
 import toast from 'react-hot-toast';
 
 const HISTORY_PAGE_SIZE = 50;
@@ -368,41 +369,34 @@ export default function AssetLifecycle() {
   const assetColumns = [
     { key: 'sl_no', label: 'Sl. No', render: (_, __, i) => <span style={{ color: 'var(--color-gray-500)' }}>{i + 1}</span> },
     ...((role === ROLES.ALS || role === ROLES.HKTL) ? [{ key: 'station', label: 'Station', render: (_, r) => r.stations?.code ?? '—' }] : []),
-    { key: 'item', label: 'Consumable Material', render: (_, r) => <strong>{r.inventory_items?.name ?? '—'}</strong> },
-    { key: 'brand', label: 'Brand', render: (_, r) => r.inventory_items?.rate_master?.brand || '—' },
+    // Stations see brand and tender under the name, so the Transition button fits on the screen
+    ...(seesAllStations ? [
+      { key: 'item', label: 'Consumable Material', render: (_, r) => <strong>{r.inventory_items?.name ?? '—'}</strong> },
+      { key: 'brand', label: 'Brand', render: (_, r) => r.inventory_items?.rate_master?.brand || '—' },
+    ] : [
+      { key: 'item', label: 'Consumable Material', render: (_, r) => <ItemName name={r.inventory_items?.name} source={r.inventory_items?.rate_master} /> },
+    ]),
     { key: 'supplier', label: 'Supplier', render: (_, r) => r.inventory_items?.rate_master?.supplier || 'Tricuesta' },
-    { key: 'tender_year', label: 'Tender Year', render: (_, r) => r.inventory_items?.rate_master?.tender_year || '—' },
+    ...(seesAllStations ? [{ key: 'tender_year', label: 'Tender Year', render: (_, r) => r.inventory_items?.rate_master?.tender_year || '—' }] : []),
     { key: 'in_good_condition', label: 'In Good Condition (In Use)', render: (_, r) => `${Number(r.quantity_in_use || 0)} ${r.inventory_items?.unit ?? ''}` },
     { key: 'partially_damaged', label: 'Partially Damaged (Usable)', render: (_, r) => `${Number(r.quantity_damaged || 0)} ${r.inventory_items?.unit ?? ''}` },
     { key: 'disposed', label: 'Disposed (Unusable)', render: (_, r) => `${Number(r.quantity_disposed || 0)} ${r.inventory_items?.unit ?? ''}` },
     { key: 'scrapped', label: 'Scrapped (Removed)', render: (_, r) => <span style={{ color: 'var(--color-gray-500)' }}>{Number(r.quantity_scrapped || 0)} {r.inventory_items?.unit ?? ''}</span> },
     ...(role === ROLES.SC ? [{
-      key: 'actions', label: 'Actions',
+      key: 'actions', label: 'Change Status',
       render: (_, r) => {
         const availableFroms = getAvailableFromStatuses(r);
-        const hasStock = r.quantity_in_use > 0 || r.quantity_damaged > 0 || r.quantity_disposed > 0;
+        if (availableFroms.length === 0) return <span style={{ color: 'var(--color-gray-500)' }}>No items</span>;
         return (
-          <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-            <div style={{ width: '85px' }}>
-              {availableFroms.length > 0 && (
-                <Button variant="outline" size="sm" style={{ width: '100%' }} onClick={() => { 
-                  setSelected({ ...r, transitionFrom: availableFroms[0] }); 
-                  setNewStatus(''); 
-                  setUpdateQty(''); 
-                  setRemarks(''); 
-                  setError(''); 
-                }}>
-                  Transition
-                </Button>
-              )}
-            </div>
-            <div style={{ width: '70px' }}>
-              <Button variant="outline" size="sm" onClick={() => handleOpenEditAsset(r)}
-                style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--color-primary-600)', borderColor: 'var(--color-primary-300)' }}>
-                <Pencil size={13} style={{ marginRight: 4 }} />Edit
-              </Button>
-            </div>
-          </div>
+          <Button variant="primary" className="btn-transition" leftIcon={<ArrowRightLeft size={16} />} onClick={() => {
+            setSelected({ ...r, transitionFrom: availableFroms[0] });
+            setNewStatus('');
+            setUpdateQty('');
+            setRemarks('');
+            setError('');
+          }}>
+            Transition
+          </Button>
         );
       },
     }] : []),
@@ -455,6 +449,12 @@ export default function AssetLifecycle() {
     <Layout
       title="Asset Lifecycle"
       subtitle={(role === ROLES.ALS || role === ROLES.HKTL) ? 'All stations' : selectedStation?.name}
+      actions={role === ROLES.SC ? (
+        <Button variant="outline" leftIcon={<Pencil size={16} />} disabled={isLoading || assets.length === 0}
+          onClick={() => { setEditAsset({}); setError(''); }}>
+          Correct Counts
+        </Button>
+      ) : undefined}
     >
       {/* Lifecycle Stage Summary */}
       <div className="lifecycle-stages animate-fade-in" style={{ marginBottom: 'var(--space-6)' }}>
@@ -534,6 +534,7 @@ export default function AssetLifecycle() {
           <Card>
             <CardHeader title="Assets in Use" icon={<Boxes size={16} />} subtitle={`${filteredAssets.length} assets`} />
             <DataTable
+              className={role === ROLES.SC ? 'table-actions-visible' : ''}
               columns={assetColumns}
               data={filteredAssets.map((a) => ({ ...a, id: a.id }))}
               isLoading={isLoading}
@@ -714,12 +715,12 @@ export default function AssetLifecycle() {
         <Modal
           isOpen={!!editAsset}
           onClose={() => setEditAsset(null)}
-          title="Edit Asset Quantities (ALS)"
+          title={role === ROLES.SC ? 'Correct Item Counts' : 'Edit Asset Quantities (ALS)'}
           size="sm"
           footer={
             <>
               <Button variant="outline" onClick={() => setEditAsset(null)}>Cancel</Button>
-              <Button variant="primary" isLoading={submitting} onClick={handleSaveAssetEdit}>
+              <Button variant="primary" isLoading={submitting} disabled={!editAsset?.item_id} onClick={handleSaveAssetEdit}>
                 Save Changes
               </Button>
             </>
@@ -728,41 +729,63 @@ export default function AssetLifecycle() {
           {editAsset && (
             <>
               {error && <Alert variant="danger" style={{ marginBottom: 'var(--space-4)' }}>{error}</Alert>}
-              <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--font-size-sm)', color: 'var(--color-gray-600)', background: 'var(--color-gray-50)', padding: '0.5rem 0.75rem', borderRadius: 'var(--radius-md)' }}>
-                <strong>{editAsset.inventory_items?.name}</strong>
-                <span style={{ marginLeft: 8, color: 'var(--color-gray-500)' }}>{brandAndTender(editAsset.inventory_items?.rate_master)}</span>
-                <br />
-                <span style={{ color: 'var(--color-gray-500)' }}>{editAsset.stations?.code} — {editAsset.stations?.name}</span>
-              </div>
+              {role === ROLES.SC ? (
+                <>
+                  <p style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--font-size-sm)', color: 'var(--color-gray-600)' }}>
+                    Use this only when a count was entered wrongly. When an item gets damaged or is disposed, use <strong>Transition</strong>.
+                  </p>
+                  <div className="form-group">
+                    <label className="form-label form-label-required">Item</label>
+                    <SearchableSelect
+                      options={assets.map((a) => ({ value: a.id, label: a.inventory_items?.name ?? '—', sublabel: brandAndTender(a.inventory_items?.rate_master) }))}
+                      value={editAsset.id ?? ''}
+                      onChange={(id) => { const row = assets.find((a) => a.id === id); if (row) handleOpenEditAsset(row); }}
+                      placeholder="Search & select item..."
+                      showSelectedSublabel
+                    />
+                  </div>
+                </>
+              ) : (
+                  <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--font-size-sm)', color: 'var(--color-gray-600)', background: 'var(--color-gray-50)', padding: '0.5rem 0.75rem', borderRadius: 'var(--radius-md)' }}>
+                    <strong>{editAsset.inventory_items?.name}</strong>
+                    <span style={{ marginLeft: 8, color: 'var(--color-gray-500)' }}>{brandAndTender(editAsset.inventory_items?.rate_master)}</span>
+                    <br />
+                    <span style={{ color: 'var(--color-gray-500)' }}>{editAsset.stations?.code} — {editAsset.stations?.name}</span>
+                  </div>
+              )}
 
-              <div className="form-group">
-                <label className="form-label" htmlFor="ea-in-use">In Good Condition (In Use)</label>
-                <input id="ea-in-use" type="number" min="0" step="1" className="form-control"
-                  value={editAssetForm.in_use}
-                  onChange={e => setEditAssetForm(f => ({ ...f, in_use: e.target.value }))} />
-              </div>
+              {editAsset.item_id && (
+                <>
+                  <div className="form-group">
+                    <label className="form-label" htmlFor="ea-in-use">In Good Condition (In Use)</label>
+                    <input id="ea-in-use" type="number" min="0" step="1" className="form-control"
+                      value={editAssetForm.in_use}
+                      onChange={e => setEditAssetForm(f => ({ ...f, in_use: e.target.value }))} />
+                  </div>
 
-              <div className="form-group">
-                <label className="form-label" htmlFor="ea-damaged">Partially Damaged (Usable)</label>
-                <input id="ea-damaged" type="number" min="0" step="1" className="form-control"
-                  value={editAssetForm.damaged}
-                  onChange={e => setEditAssetForm(f => ({ ...f, damaged: e.target.value }))} />
-              </div>
+                  <div className="form-group">
+                    <label className="form-label" htmlFor="ea-damaged">Partially Damaged (Usable)</label>
+                    <input id="ea-damaged" type="number" min="0" step="1" className="form-control"
+                      value={editAssetForm.damaged}
+                      onChange={e => setEditAssetForm(f => ({ ...f, damaged: e.target.value }))} />
+                  </div>
 
-              <div className="form-group">
-                <label className="form-label" htmlFor="ea-disposed">Disposed (Unusable)</label>
-                <input id="ea-disposed" type="number" min="0" step="1" className="form-control"
-                  value={editAssetForm.disposed}
-                  onChange={e => setEditAssetForm(f => ({ ...f, disposed: e.target.value }))} />
-              </div>
+                  <div className="form-group">
+                    <label className="form-label" htmlFor="ea-disposed">Disposed (Unusable)</label>
+                    <input id="ea-disposed" type="number" min="0" step="1" className="form-control"
+                      value={editAssetForm.disposed}
+                      onChange={e => setEditAssetForm(f => ({ ...f, disposed: e.target.value }))} />
+                  </div>
 
-              <div className="form-group">
-                <label className="form-label form-label-required" htmlFor="ea-reason">Reason for Edit</label>
-                <textarea id="ea-reason" className="form-control" rows={2}
-                  placeholder="Why are these quantities being corrected?"
-                  value={editAssetForm.remarks}
-                  onChange={e => setEditAssetForm(f => ({ ...f, remarks: e.target.value }))} />
-              </div>
+                  <div className="form-group">
+                    <label className="form-label form-label-required" htmlFor="ea-reason">Reason for Edit</label>
+                    <textarea id="ea-reason" className="form-control" rows={2}
+                      placeholder="Why are these quantities being corrected?"
+                      value={editAssetForm.remarks}
+                      onChange={e => setEditAssetForm(f => ({ ...f, remarks: e.target.value }))} />
+                  </div>
+                </>
+              )}
             </>
           )}
         </Modal>
