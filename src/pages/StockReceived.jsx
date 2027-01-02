@@ -12,11 +12,12 @@ import { useStationStore } from '../store/stationStore';
 import { useInventory } from '../hooks/useInventory';
 import { supabase, fetchAll } from '../lib/supabase';
 import { ROLES, ALS_GROUPS, STATION_ORDER } from '../lib/constants';
-import { toDisplayValue, getDisplayUnit, toBaseValue, toBillingQty, hasInvalidDecimals } from '../utils/units';
-import { formatDate } from '../utils/dateHelpers';
+import { toDisplayValue, getDisplayUnit, toBaseValue, toBillingQty, hasInvalidDecimals, editedToBase } from '../utils/units';
+import { formatDate, localDate } from '../utils/dateHelpers';
+import { brandAndTender } from '../utils/itemLabel';
+import { showLoadError, throwIfFailed } from '../lib/loadError';
 import toast from 'react-hot-toast';
 
-const today = new Date().toISOString().split('T')[0];
 
 export default function StockReceived() {
   const { role, profile } = useAuthStore();
@@ -56,7 +57,7 @@ export default function StockReceived() {
 
   // Batch Stock Received state (entered once for the entire batch)
   const [batchHeader, setBatchHeader] = useState({
-    received_date: today,
+    received_date: localDate(),
     source: 'KDS', // 'KDS' for Main Store KDS, 'DEPOT' for Depot
     invoice_number: '',
     remarks: '',
@@ -69,7 +70,7 @@ export default function StockReceived() {
   const [istForm, setIstForm] = useState({
     item_id: '',
     quantity: '',
-    received_date: today,
+    received_date: localDate(),
     source_station_id: '',
     unit_rate: '',
     remarks: '',
@@ -86,7 +87,7 @@ export default function StockReceived() {
     source_station_id: '',
     item_id: '',
     quantity: '',
-    transfer_date: today,
+    transfer_date: localDate(),
     destination: 'Depot', // 'Depot' or 'CCR'
     remarks: '',
   });
@@ -129,7 +130,7 @@ export default function StockReceived() {
           supabase.from('stations').select('id,code,name').eq('is_active', true),
         ]);
 
-        if (logsRes.error) throw logsRes.error;
+        throwIfFailed(logsRes, stationsRes);
 
         // Exclude Opening Stock entries in JS (avoids broken .or() Supabase filter syntax)
         const rawLogs = (logsRes.data ?? []).filter(
@@ -150,6 +151,7 @@ export default function StockReceived() {
         const data = await fetchStockReceived(selectedStation.id, { from: startDate, to: endDate });
         setLogs(data);
         const stationsRes = await supabase.from('stations').select('id,code,name').eq('is_active', true);
+        throwIfFailed(stationsRes);
         const sortedStations = (stationsRes.data ?? []).sort((a, b) => {
           const indexA = STATION_ORDER.indexOf(a.code);
           const indexB = STATION_ORDER.indexOf(b.code);
@@ -160,6 +162,7 @@ export default function StockReceived() {
       }
     } catch (err) {
       console.error(err);
+      showLoadError();
     } finally {
       setIsLoading(false);
     }
@@ -288,7 +291,7 @@ export default function StockReceived() {
       toast.success(`Successfully saved ${payloadArray.length} stock received ${payloadArray.length === 1 ? 'item' : 'items'}!`);
       setShowForm(false);
       setActiveDropdownRowId(null);
-      setBatchHeader({ received_date: today, source: 'KDS', invoice_number: '', remarks: '' });
+      setBatchHeader({ received_date: localDate(), source: 'KDS', invoice_number: '', remarks: '' });
       setBatchItems([createBlankBatchRow()]);
       loadData();
     } catch (err) {
@@ -366,7 +369,7 @@ export default function StockReceived() {
 
       toast.success('Inter-station transfer completed!');
       setShowIstForm(false);
-      setIstForm({ item_id: '', quantity: '', received_date: today, source_station_id: '', unit_rate: '', remarks: '' });
+      setIstForm({ item_id: '', quantity: '', received_date: localDate(), source_station_id: '', unit_rate: '', remarks: '' });
       setStationStockMap({});
       loadData();
     } catch (err) {
@@ -401,7 +404,7 @@ export default function StockReceived() {
   const handleEdit = (log) => {
     setEditingLog(log);
     setEditForm({
-      quantity: log.quantity,
+      quantity: toDisplayValue(log.quantity, log.inventory_items?.unit || 'Nos'),
       received_date: log.received_date,
       supplier: log.supplier || log.stations?.code || '',
       remarks: log.remarks || ''
@@ -411,12 +414,19 @@ export default function StockReceived() {
 
   const handleSaveEdit = async (e) => {
     e.preventDefault();
-    setSubmitting(true);
     setError('');
+    // Shown in Ltr / Kg / Nos, stored in ml / g / Nos
+    const unit = editingLog.inventory_items?.unit || 'Nos';
+    const newQty = editedToBase(editForm.quantity, unit);
+    if (!(newQty > 0)) return setError('Enter a valid quantity.');
+    if (newQty !== Number(editingLog.quantity) && hasInvalidDecimals(newQty, unit)) {
+      return setError('Enter a whole number. Items counted in Nos cannot have decimals.');
+    }
+    setSubmitting(true);
     try {
       const { error: err } = await supabase.rpc('fn_edit_stock_received', {
         p_log_id: editingLog.id,
-        p_new_quantity: parseFloat(editForm.quantity),
+        p_new_quantity: newQty,
         p_new_date: editForm.received_date,
         p_remarks: editForm.remarks || null,
         p_new_supplier: editForm.supplier || null
@@ -525,7 +535,7 @@ export default function StockReceived() {
       if (rpcErr) throw new Error(rpcErr.message);
       toast.success(`Stock from ${sourceStation?.code} transferred to ${depotForm.destination} successfully!`);
       setShowDepotAddForm(false);
-      setDepotForm({ source_station_id: '', item_id: '', quantity: '', transfer_date: today, destination: 'Depot', remarks: '' });
+      setDepotForm({ source_station_id: '', item_id: '', quantity: '', transfer_date: localDate(), destination: 'Depot', remarks: '' });
       setDepotItems([]);
       setDepotStockMap({});
       loadDepotLogs(); // refresh log
@@ -644,10 +654,10 @@ export default function StockReceived() {
           )}
           {role === ROLES.SC && (
             <>
-              <Button variant="outline" leftIcon={<ArrowLeftRight size={16} />} onClick={() => { setShowIstForm(true); setError(''); }}>
+              <Button variant="outline" leftIcon={<ArrowLeftRight size={16} />} onClick={() => { setIstForm(f => ({ ...f, received_date: localDate() })); setShowIstForm(true); setError(''); }}>
                 Inter-Station Transfer
               </Button>
-              <Button variant="accent" leftIcon={<PackagePlus size={16} />} onClick={() => { setShowForm(true); setError(''); }}>
+              <Button variant="accent" leftIcon={<PackagePlus size={16} />} onClick={() => { setBatchHeader(h => ({ ...h, received_date: localDate() })); setShowForm(true); setError(''); }}>
                 Receive Stock
               </Button>
             </>
@@ -1158,7 +1168,7 @@ export default function StockReceived() {
               options={items.map((i) => ({
                 value: i.id,
                 label: i.name,
-                sublabel: i.rate_master?.tender_year ? `Tender: ${i.rate_master.tender_year}` : null
+                sublabel: brandAndTender(i.rate_master)
               }))}
               value={istForm.item_id}
               onChange={handleIstItemChange}
@@ -1394,13 +1404,13 @@ export default function StockReceived() {
             {error && <Alert variant="danger" style={{ marginBottom: 'var(--space-4)' }}>{error}</Alert>}
             <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--font-size-sm)', color: 'var(--color-gray-600)' }}>
               <p>
-                <strong>Item:</strong> {editingLog.inventory_items?.name}
+                <strong>Item:</strong> {editingLog.inventory_items?.name} ({brandAndTender(editingLog.inventory_items?.rate_master)})
                 <span style={{ display: 'block', fontSize: 'var(--font-size-xs)', color: 'var(--color-gray-500)' }}>
                   Brand: {editingLog.inventory_items?.rate_master?.brand?.trim() || 'Not specified'} | Tender:{' '}
                   {editingLog.inventory_items?.rate_master?.tender_year?.trim() || 'Not specified'}
                 </span>
               </p>
-              <p><strong>Original Quantity:</strong> {editingLog.quantity}</p>
+              <p><strong>Original Quantity:</strong> {toDisplayValue(editingLog.quantity, editingLog.inventory_items?.unit || 'Nos')} {getDisplayUnit(editingLog.inventory_items?.unit)}</p>
               <p>
                 <strong>Received From:</strong>{' '}
                 {editingLog.source_station_id 
@@ -1413,7 +1423,7 @@ export default function StockReceived() {
               </p>
             </div>
             <div className="form-group">
-              <label className="form-label form-label-required" htmlFor="el-qty">New Quantity</label>
+              <label className="form-label form-label-required" htmlFor="el-qty">New Quantity ({getDisplayUnit(editingLog.inventory_items?.unit)})</label>
               <input id="el-qty" type="number" min="0.001" step="any" className="form-control"
                 value={editForm.quantity} onChange={(e) => setEditForm(f => ({ ...f, quantity: e.target.value }))} required />
             </div>

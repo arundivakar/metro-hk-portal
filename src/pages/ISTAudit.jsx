@@ -7,6 +7,8 @@ import Layout from '../components/layout/Layout';
 import { Card, CardHeader, CardBody } from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import Alert from '../components/ui/Alert';
+import ItemName from '../components/ui/ItemName';
+import { brandAndTender } from '../utils/itemLabel';
 import { supabase } from '../lib/supabase';
 import { useAuthStore } from '../store/authStore';
 import { ROLES } from '../lib/constants';
@@ -173,6 +175,7 @@ function DetailPanel({ row, onClose, onRepair }) {
           ['Source',      row.source_station || '—'],
           ['Destination', row.dest_station   || '—'],
           ['Item',        row.item_name],
+          ['Details',     brandAndTender(row.rate_master)],
           ['Category',    row.item_category],
           ['Quantity',    `${row.quantity} ${row.item_unit}`],
           ['Link Method', row.link_method],
@@ -542,12 +545,13 @@ export default function ISTAudit() {
     setLoading(true);
     setError('');
     try {
-      const { data, error: err } = await supabase
-        .from('v_ist_audit')
-        .select('*')
-        .order('transfer_date', { ascending: false });
-      if (err) throw err;
-      setRows(data || []);
+      const [{ data, error: err }, { data: items, error: itemsErr }] = await Promise.all([
+        supabase.from('v_ist_audit').select('*').order('transfer_date', { ascending: false }),
+        supabase.from('inventory_items').select('id, rate_master(brand, tender_year)'),
+      ]);
+      if (err || itemsErr) throw err || itemsErr;
+      const rateByItem = new Map(items.map((item) => [item.id, item.rate_master]));
+      setRows((data || []).map((row) => ({ ...row, rate_master: rateByItem.get(row.item_id) })));
     } catch (e) {
       setError(e.message || 'Failed to load audit data.');
     } finally {
@@ -715,7 +719,7 @@ export default function ISTAudit() {
                             <td style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>{formatDate(row.transfer_date)}</td>
                             <td style={{ padding: '10px 12px', fontWeight: 600 }}>{row.source_station || <span style={{ color: 'var(--color-gray-400)' }}>—</span>}</td>
                             <td style={{ padding: '10px 12px', fontWeight: 600 }}>{row.dest_station || <span style={{ color: 'var(--color-gray-400)' }}>—</span>}</td>
-                            <td style={{ padding: '10px 12px' }}>{row.item_name}</td>
+                            <td style={{ padding: '10px 12px' }}><ItemName name={row.item_name} source={row.rate_master} /></td>
                             <td style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>{row.quantity} {row.item_unit}</td>
                             <td style={{ padding: '10px 12px' }}>{row.source_current_stock ?? '—'}</td>
                             <td style={{ padding: '10px 12px' }}>{row.dest_current_stock ?? '—'}</td>

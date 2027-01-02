@@ -11,7 +11,9 @@ import { useAuthStore } from '../store/authStore';
 import { useStationStore } from '../store/stationStore';
 import { supabase, fetchAll } from '../lib/supabase';
 import { ROLES, ASSET_STATUS, ASSET_STATUS_LABELS, ALS_GROUPS, STATION_ORDER } from '../lib/constants';
-import { formatDate } from '../utils/dateHelpers';
+import { formatDate, localDate } from '../utils/dateHelpers';
+import { brandAndTender } from '../utils/itemLabel';
+import ItemName from '../components/ui/ItemName';
 import toast from 'react-hot-toast';
 
 const HISTORY_PAGE_SIZE = 50;
@@ -51,7 +53,7 @@ export default function AssetLifecycle() {
   const [newStatus, setNewStatus] = useState('');
   const [updateQty, setUpdateQty] = useState('');
   const [remarks, setRemarks] = useState('');
-  const [transitionDate, setTransitionDate] = useState(new Date().toISOString().slice(0, 10)); // YYYY-MM-DD
+  const [transitionDate, setTransitionDate] = useState(localDate()); // YYYY-MM-DD
 
   // Editing History state
   const [editingLog, setEditingLog] = useState(null);
@@ -244,7 +246,7 @@ export default function AssetLifecycle() {
     setEditLogForm({
       quantity: log.quantity,
       remarks: log.remarks || '',
-      transition_date: log.transition_date || new Date().toISOString().slice(0, 10)
+      transition_date: log.transition_date || localDate()
     });
     setError('');
   };
@@ -422,17 +424,7 @@ export default function AssetLifecycle() {
     { 
       key: 'item', 
       label: 'Cleaning Material', 
-      render: (_, r) => {
-        const brand = r.inventory_items?.rate_master?.brand;
-        const tender = r.inventory_items?.rate_master?.tender_year;
-        const extra = [brand, tender].filter(Boolean).join(' • ');
-        return (
-          <div>
-            <strong>{r.inventory_items?.name ?? '—'}</strong>
-            {extra ? <div style={{ fontSize: '11px', color: 'var(--color-gray-500)', marginTop: '2px' }}>{extra}</div> : null}
-          </div>
-        );
-      }
+      render: (_, r) => <ItemName name={r.inventory_items?.name} source={r.inventory_items?.rate_master} />
     },
     { key: 'quantity', label: 'Quantity', render: (v, r) => `${v} ${r.inventory_items?.unit ?? ''}` },
     { key: 'from_status', label: 'Initial Status', render: (v) => v === 'Stock' ? <span className="badge" style={{ background: 'var(--color-primary-100)', color: 'var(--color-primary-700)' }}>Stock</span> : <AssetStatusBadge status={v} /> },
@@ -616,6 +608,7 @@ export default function AssetLifecycle() {
             {error && <Alert variant="danger" style={{ marginBottom: 'var(--space-4)' }}>{error}</Alert>}
             <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--font-size-sm)', color: 'var(--color-gray-600)' }}>
               <p><strong>Item:</strong> {selected.inventory_items?.name}</p>
+              <p>{brandAndTender(selected.inventory_items?.rate_master)}</p>
               <p>Good (In Use): {selected.quantity_in_use || 0} | Damaged: {selected.quantity_damaged || 0} | Disposed: {selected.quantity_disposed || 0}</p>
             </div>
             
@@ -652,7 +645,7 @@ export default function AssetLifecycle() {
               <label className="form-label form-label-required" htmlFor="asset-date">Date of Transition</label>
               <input id="asset-date" type="date" className="form-control"
                 value={transitionDate}
-                max={new Date().toISOString().slice(0, 10)}
+                max={localDate()}
                 onChange={(e) => setTransitionDate(e.target.value)} required />
               <small style={{ color: 'var(--color-text-muted)' }}>When did this status change actually occur?</small>
             </div>
@@ -687,6 +680,7 @@ export default function AssetLifecycle() {
             {error && <Alert variant="danger" style={{ marginBottom: 'var(--space-4)' }}>{error}</Alert>}
             <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--font-size-sm)', color: 'var(--color-gray-600)' }}>
               <p><strong>Item:</strong> {editingLog.inventory_items?.name}</p>
+              <p>{brandAndTender(editingLog.inventory_items?.rate_master)}</p>
               <p><strong>Transition:</strong> <AssetStatusBadge status={editingLog.from_status} /> &rarr; <AssetStatusBadge status={editingLog.to_status} /></p>
               <p><strong>Original Quantity:</strong> {editingLog.quantity}</p>
             </div>
@@ -702,7 +696,7 @@ export default function AssetLifecycle() {
               <label className="form-label" htmlFor="el-date">Date of Transition</label>
               <input id="el-date" type="date" className="form-control"
                 value={editLogForm.transition_date || ''}
-                max={new Date().toISOString().slice(0, 10)}
+                max={localDate()}
                 onChange={(e) => setEditLogForm(f => ({ ...f, transition_date: e.target.value }))} />
             </div>
 
@@ -736,9 +730,7 @@ export default function AssetLifecycle() {
               {error && <Alert variant="danger" style={{ marginBottom: 'var(--space-4)' }}>{error}</Alert>}
               <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--font-size-sm)', color: 'var(--color-gray-600)', background: 'var(--color-gray-50)', padding: '0.5rem 0.75rem', borderRadius: 'var(--radius-md)' }}>
                 <strong>{editAsset.inventory_items?.name}</strong>
-                {editAsset.inventory_items?.rate_master?.tender_year && (
-                  <span style={{ marginLeft: 8, color: 'var(--color-gray-500)' }}>({editAsset.inventory_items.rate_master.tender_year})</span>
-                )}
+                <span style={{ marginLeft: 8, color: 'var(--color-gray-500)' }}>{brandAndTender(editAsset.inventory_items?.rate_master)}</span>
                 <br />
                 <span style={{ color: 'var(--color-gray-500)' }}>{editAsset.stations?.code} — {editAsset.stations?.name}</span>
               </div>

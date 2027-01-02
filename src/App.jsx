@@ -1,33 +1,16 @@
-import React, { useEffect } from 'react';
+import React, { lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import { useAuth } from './hooks/useAuth';
 import { useVersionCheck } from './hooks/useVersionCheck';
 
 // Auth
+import PageErrorBoundary from './components/layout/PageErrorBoundary';
 import ProtectedRoute from './components/auth/ProtectedRoute';
 import StationSelectorModal from './components/station/StationSelectorModal';
 
 // Pages
 import Login from './pages/Login';
-import Dashboard from './pages/Dashboard';
-import Inventory from './pages/Inventory';
-import StockReceived from './pages/StockReceived';
-import DepotTransfer from './pages/DepotTransfer';
-import StockMovement from './pages/StockMovement';
-import Requests from './pages/Requests';
-import Approvals from './pages/Approvals';
-import AssetLifecycle from './pages/AssetLifecycle';
-import Reports from './pages/Reports';
-import MonthlyBill from './pages/MonthlyBill';
-import NotFound from './pages/NotFound';
-import PrintChecklist from './pages/PrintChecklist';
-import VerificationHistory from './pages/VerificationHistory';
-import DataInitialization from './pages/DataInitialization';
-import BusinessContinuity from './pages/BusinessContinuity';
-import ISTAudit from './pages/ISTAudit';
-import ItemConsumptionAnalysis from './pages/ItemConsumptionAnalysis';
-import ItemStockHistory from './pages/ItemStockHistory';
 
 // Styles
 import './styles/index.css';
@@ -36,6 +19,27 @@ import './styles/components.css';
 import './styles/pages.css';
 
 import { ROLES } from './lib/constants';
+import { PageLoader } from './components/ui/Spinner';
+
+// Each page is downloaded when it is first opened
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Inventory = lazy(() => import('./pages/Inventory'));
+const StockReceived = lazy(() => import('./pages/StockReceived'));
+const DepotTransfer = lazy(() => import('./pages/DepotTransfer'));
+const StockMovement = lazy(() => import('./pages/StockMovement'));
+const Requests = lazy(() => import('./pages/Requests'));
+const Approvals = lazy(() => import('./pages/Approvals'));
+const AssetLifecycle = lazy(() => import('./pages/AssetLifecycle'));
+const Reports = lazy(() => import('./pages/Reports'));
+const MonthlyBill = lazy(() => import('./pages/MonthlyBill'));
+const NotFound = lazy(() => import('./pages/NotFound'));
+const PrintChecklist = lazy(() => import('./pages/PrintChecklist'));
+const VerificationHistory = lazy(() => import('./pages/VerificationHistory'));
+const DataInitialization = lazy(() => import('./pages/DataInitialization'));
+const BusinessContinuity = lazy(() => import('./pages/BusinessContinuity'));
+const ISTAudit = lazy(() => import('./pages/ISTAudit'));
+const ItemConsumptionAnalysis = lazy(() => import('./pages/ItemConsumptionAnalysis'));
+const ItemStockHistory = lazy(() => import('./pages/ItemStockHistory'));
 
 export default function App() {
   useAuth(); // Initialize auth listener
@@ -58,6 +62,8 @@ export default function App() {
       </div>
     )}
     <BrowserRouter>
+      <PageErrorBoundary>
+      <Suspense fallback={<PageLoader />}>
       <Routes>
         {/* Public */}
         <Route path="/login" element={<Login />} />
@@ -231,6 +237,8 @@ export default function App() {
         {/* 404 */}
         <Route path="*" element={<NotFound />} />
       </Routes>
+      </Suspense>
+      </PageErrorBoundary>
 
       {/* Global Toast Notifications */}
       <Toaster

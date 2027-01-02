@@ -57,6 +57,14 @@ export function isVerificationDay(date = new Date()) {
 }
 
 /**
+ * YYYY-MM-DD in the user's own time zone. toISOString() gives the UTC date, which
+ * in India is still yesterday until 5:30 am.
+ */
+export function localDate(date = new Date()) {
+  return date.toLocaleDateString('en-CA');
+}
+
+/**
  * Formats a date string or Date object to DD-MM-YYYY
  * @param {string|Date} dateInput
  * @returns {string}

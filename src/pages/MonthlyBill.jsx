@@ -173,6 +173,7 @@ export default function MonthlyBill() {
         id:        item.id,
         name:      item.name,
         brand:     item.rate_master?.brand    || 'ORDINARY',
+        tenderYear: item.rate_master?.tender_year || 'Not specified',
         supplier:  item.rate_master?.supplier || 'Tricuesta',
         rate:      Number(item.rate_master?.unit_rate || 0),
         dbUnit,
@@ -212,6 +213,7 @@ export default function MonthlyBill() {
           id:       itemId,
           name:     log.inventory_items?.name || 'Unknown',
           brand:    log.inventory_items?.rate_master?.brand    || 'ORDINARY',
+          tenderYear: log.inventory_items?.rate_master?.tender_year || 'Not specified',
           supplier: log.inventory_items?.rate_master?.supplier || 'Tricuesta',
           rate:     Number(log.inventory_items?.rate_master?.unit_rate || 0),
           dbUnit,
@@ -317,6 +319,7 @@ export default function MonthlyBill() {
   const groupColumns = [
     { key: 'sl_no', label: 'Sl. No', width: 60, render: (v) => <span style={{ color: 'var(--color-gray-500)' }}>{v}</span> },
     { key: 'item_name', label: 'Cleaning Material', render: (v, r) => (
+      <>
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
         <button 
           type="button" 
@@ -334,6 +337,8 @@ export default function MonthlyBill() {
           🔍
         </span>
       </div>
+      <div style={{ fontSize: 'var(--font-size-xs)', color: 'var(--color-gray-500)' }}>Tender: {r.rawItem.tenderYear}</div>
+      </>
     ) },
     { key: 'brand', label: 'Brand' },
     { key: 'supplier', label: 'Supplier' },
@@ -350,6 +355,7 @@ export default function MonthlyBill() {
   const stationColumns = useMemo(() => [
     { key: 'sl_no', label: 'Sl. No', width: 60, render: (v) => <span style={{ color: 'var(--color-gray-500)' }}>{v}</span> },
     { key: 'item_name', label: 'Cleaning Material', render: (v, r) => (
+      <>
       <button 
         type="button" 
         onClick={() => setSelectedItemForDetail(r.rawItem)} 
@@ -358,6 +364,8 @@ export default function MonthlyBill() {
       >
         {v}
       </button>
+      <div style={{ fontSize: 'var(--font-size-xs)', color: 'var(--color-gray-500)' }}>Tender: {r.rawItem.tenderYear}</div>
+      </>
     ) },
     { key: 'brand', label: 'Brand' },
     { key: 'supplier', label: 'Supplier' },
@@ -565,6 +573,7 @@ export default function MonthlyBill() {
             <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', marginBottom: '16px', fontSize: '13px', backgroundColor: 'var(--color-bg-subtle)', padding: '12px', borderRadius: 'var(--radius-md)', border: '1px solid var(--color-border)' }}>
               <div><strong>Brand:</strong> {selectedItemForDetail.brand}</div>
               <div><strong>Supplier:</strong> {selectedItemForDetail.supplier}</div>
+              <div><strong>Tender Year:</strong> {selectedItemForDetail.tenderYear}</div>
               <div><strong>Rate:</strong> ₹{selectedItemForDetail.rate.toFixed(2)}</div>
               <div><strong>Billing Unit:</strong> {selectedItemForDetail.dbUnit}</div>
             </div>

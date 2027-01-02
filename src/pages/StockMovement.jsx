@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { toDisplayValue, getDisplayUnit, hasInvalidDecimals } from '../utils/units';
+import { toDisplayValue, getDisplayUnit, hasInvalidDecimals, editedToBase } from '../utils/units';
 import SearchableSelect from '../components/ui/SearchableSelect';
 import { TrendingDown, Calendar, FileText, Calculator, History, Pencil, Trash2, Plus, Package } from 'lucide-react';
 import Layout from '../components/layout/Layout';
@@ -14,8 +14,9 @@ import { useInventory } from '../hooks/useInventory';
 import { supabase, fetchAll } from '../lib/supabase';
 import { ROLES, ALS_GROUPS } from '../lib/constants';
 import { generateMonthlyBillPdf } from '../lib/pdfGenerator';
-import { formatDate } from '../utils/dateHelpers';
+import { formatDate, localDate } from '../utils/dateHelpers';
 import toast from 'react-hot-toast';
+import { brandAndTender } from '../utils/itemLabel';
 
 export default function StockMovement() {
   const { role, profile } = useAuthStore();
@@ -53,12 +54,12 @@ export default function StockMovement() {
 
   // Form States
   const [formQty, setFormQty] = useState('');
-  const [formDate, setFormDate] = useState(today.toLocaleDateString('en-CA'));
+  const [formDate, setFormDate] = useState(localDate());
   const [formRemarks, setFormRemarks] = useState('');
 
   // Batch Consumption Modal
   const [showBatchConsumption, setShowBatchConsumption] = useState(false);
-  const [batchConsDate, setBatchConsDate] = useState(today.toLocaleDateString('en-CA'));
+  const [batchConsDate, setBatchConsDate] = useState(localDate());
   const createBlankConsRow = () => ({ id: Date.now().toString() + Math.random().toString(36).slice(2, 7), item_id: '', quantity: '', remarks: '' });
   const [batchConsItems, setBatchConsItems] = useState([createBlankConsRow()]);
   const [batchConsError, setBatchConsError] = useState('');
@@ -85,10 +86,11 @@ export default function StockMovement() {
 
       if (role === ROLES.SC && selectedStation?.id) {
         // Fetch current stock
-        const { data: stockData } = await supabase
+        const { data: stockData, error: stockErr } = await supabase
           .from('station_inventory')
           .select('*')
           .eq('station_id', selectedStation.id);
+        if (stockErr) throw stockErr;
         setCurrentStock(stockData ?? []);
 
         // Fetch received logs strictly AFTER or DURING this month
@@ -301,10 +303,12 @@ export default function StockMovement() {
     }
   };
 
+  const unitOf = (log) => items.find(i => i.id === log.item_id)?.unit || 'Nos';
+
   const handleEdit = (log) => {
     setEditingLog(log);
     setEditForm({
-      quantity_used: log.quantity_used,
+      quantity_used: toDisplayValue(log.quantity_used, unitOf(log)),
       consumption_date: log.consumption_date,
       remarks: log.remarks || ''
     });
@@ -313,12 +317,18 @@ export default function StockMovement() {
 
   const handleSaveEdit = async (e) => {
     e.preventDefault();
-    setSubmitting(true);
     setError('');
+    // Shown in Ltr / Kg / Nos, stored in ml / g / Nos
+    const newQty = editedToBase(editForm.quantity_used, unitOf(editingLog));
+    if (!(newQty > 0)) return setError('Enter a valid quantity.');
+    if (newQty !== Number(editingLog.quantity_used) && hasInvalidDecimals(newQty, unitOf(editingLog))) {
+      return setError('Enter a whole number. Items counted in Nos cannot have decimals.');
+    }
+    setSubmitting(true);
     try {
       const { error: err } = await supabase.rpc('fn_edit_consumption', {
         p_log_id: editingLog.id,
-        p_new_quantity: parseFloat(editForm.quantity_used),
+        p_new_quantity: newQty,
         p_new_date: editForm.consumption_date,
         p_remarks: editForm.remarks || null
       });
@@ -465,7 +475,7 @@ export default function StockMovement() {
       toast.success(`${savedCount} consumption entries logged!`);
       setShowBatchConsumption(false);
       setBatchConsItems([createBlankConsRow()]);
-      setBatchConsDate(today.toLocaleDateString('en-CA'));
+      setBatchConsDate(localDate());
       loadData();
     }
   };
@@ -494,7 +504,12 @@ export default function StockMovement() {
 
   const historyColumns = [
     { key: 'consumption_date', label: 'Date', sortable: true, render: (v) => formatDate(v) },
-    { key: 'item', label: 'Item', render: (_, r) => items.find(i => i.id === r.item_id)?.name || 'Unknown Item' },
+    { key: 'item', label: 'Item', render: (_, r) => {
+      const item = items.find(i => i.id === r.item_id);
+      return item
+        ? <div className="cell-main" style={{ minWidth: 190 }}><strong>{item.name}</strong><span>{brandAndTender(item.rate_master)}</span></div>
+        : 'Unknown Item';
+    } },
     { key: 'quantity', label: 'Qty', render: (_, r) => {
         const item = items.find(i => i.id === r.item_id);
         const dbUnit = item?.unit || 'Nos';
@@ -559,7 +574,7 @@ export default function StockMovement() {
               leftIcon={<Plus size={16} />}
               onClick={() => {
                 setBatchConsItems([createBlankConsRow()]);
-                setBatchConsDate(today.toLocaleDateString('en-CA'));
+                setBatchConsDate(localDate());
                 setBatchConsError('');
                 setShowBatchConsumption(true);
               }}
@@ -625,7 +640,7 @@ export default function StockMovement() {
           <div className="filter-bar" style={{ padding: 'var(--space-4) var(--space-4) 0', marginBottom: 0 }}>
             <select className="form-control" style={{ width: 'auto', minWidth: '200px' }} value={historyItemFilter} onChange={(e) => setHistoryItemFilter(e.target.value)}>
               <option value="All">All Materials</option>
-              {items.map(i => <option key={i.id} value={i.id}>{i.name}</option>)}
+              {items.map(i => <option key={i.id} value={i.id}>{i.name} ({brandAndTender(i.rate_master)})</option>)}
             </select>
           </div>
           <CardHeader 
@@ -648,6 +663,7 @@ export default function StockMovement() {
         isOpen={showConsumptionForm}
         onClose={() => setShowConsumptionForm(false)}
         title={`Log Consumption for ${selectedItemForAction?.item_name}`}
+        subtitle={brandAndTender(selectedItemForAction)}
         footer={
           <>
             <Button variant="outline" onClick={() => setShowConsumptionForm(false)}>Cancel</Button>
@@ -697,10 +713,11 @@ export default function StockMovement() {
             {error && <Alert variant="danger" style={{ marginBottom: 'var(--space-4)' }}>{error}</Alert>}
             <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--font-size-sm)', color: 'var(--color-gray-600)' }}>
               <p><strong>Item:</strong> {items.find(i => i.id === editingLog.item_id)?.name}</p>
-              <p><strong>Original Quantity:</strong> {editingLog.quantity_used}</p>
+              <p>{brandAndTender(items.find(i => i.id === editingLog.item_id)?.rate_master)}</p>
+              <p><strong>Original Quantity:</strong> {toDisplayValue(editingLog.quantity_used, unitOf(editingLog))} {getDisplayUnit(unitOf(editingLog))}</p>
             </div>
             <div className="form-group">
-              <label className="form-label form-label-required" htmlFor="el-qty">New Quantity</label>
+              <label className="form-label form-label-required" htmlFor="el-qty">New Quantity ({getDisplayUnit(unitOf(editingLog))})</label>
               <input id="el-qty" type="number" min="0.001" step="any" className="form-control"
                 value={editForm.quantity_used} onChange={(e) => setEditForm(f => ({ ...f, quantity_used: e.target.value }))} required />
               <small style={{ color: 'var(--color-text-muted)' }}>Inventory stock will be updated to reflect this new value.</small>
@@ -761,7 +778,7 @@ export default function StockMovement() {
                 className="form-control" 
                 style={{ height: '34px', fontSize: '13px' }}
                 value={batchConsDate}
-                max={today.toLocaleDateString('en-CA')}
+                max={localDate()}
                 onChange={e => setBatchConsDate(e.target.value)} 
                 required 
               />
@@ -850,7 +867,7 @@ export default function StockMovement() {
                         options={items.map(i => ({ 
                           value: i.id, 
                           label: i.name, 
-                          sublabel: i.rate_master?.brand ? `Brand: ${i.rate_master.brand}` : null 
+                          sublabel: brandAndTender(i.rate_master)
                         }))}
                         value={row.item_id}
                         onChange={val => setBatchConsItems(prev => prev.map(r => r.id === row.id ? { ...r, item_id: val, quantity: '' } : r))}

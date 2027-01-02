@@ -11,8 +11,10 @@ import { useAuthStore } from '../store/authStore';
 import { useStationStore } from '../store/stationStore';
 import { supabase, fetchAll } from '../lib/supabase';
 import { ROLES, REQUEST_STATUS, APPROVAL_THRESHOLD, ALS_GROUPS } from '../lib/constants';
-import { toDisplayValue, toBillingQty } from '../utils/units';
+import { toBaseValue, toBillingQty, getDisplayUnit } from '../utils/units';
 import { formatDate } from '../utils/dateHelpers';
+import { brandAndTender } from '../utils/itemLabel';
+import { showLoadError } from '../lib/loadError';
 import toast from 'react-hot-toast';
 
 export default function Approvals() {
@@ -22,7 +24,7 @@ export default function Approvals() {
   const [requests, setRequests] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [selected, setSelected] = useState(null); // selected request for action modal
-  const [action, setAction] = useState(''); // 'approved' | 'rejected' | 'completed'
+  const [action, setAction] = useState(''); // 'approved' | 'rejected' | 'forwarded'
   const [comments, setComments] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -84,7 +86,7 @@ export default function Approvals() {
 
       validData.forEach(r => {
         const nosPerKg = r.inventory_items?.rate_master?.nos_per_kg || null;
-        const cost = toBillingQty(r.quantity, r.inventory_items?.unit, nosPerKg) * (r.unit_rate || 0);
+        const cost = toBillingQty(toBaseValue(r.quantity, r.inventory_items?.unit), r.inventory_items?.unit, nosPerKg) * (r.unit_rate || 0);
         if (['pending', 'forwarded_sc', 'forwarded_als'].includes(r.status)) {
           pipeline += cost;
         }
@@ -130,6 +132,7 @@ export default function Approvals() {
       setExpenditure({ approved, stationApproved, pipeline });
     } catch (err) {
       console.error('Error loading expenditure:', err);
+      showLoadError();
     }
   };
 
@@ -139,7 +142,7 @@ export default function Approvals() {
       let query = supabase.from('consumable_requests')
         .select(`
           *,
-          inventory_items ( name, unit ),
+          inventory_items ( name, unit, rate_master ( brand, tender_year ) ),
           stations ( code, name ),
           users_profile!consumable_requests_requested_by_fkey ( full_name, employee_id )
         `)
@@ -182,6 +185,7 @@ export default function Approvals() {
       setRequests(filteredData);
     } catch (err) {
       console.error(err);
+      showLoadError();
     } finally {
       setIsLoading(false);
     }
@@ -209,8 +213,6 @@ export default function Approvals() {
         newStatus = REQUEST_STATUS.REJECTED;
       } else if (action === 'forwarded') {
         newStatus = REQUEST_STATUS.FORWARDED_ALS;
-      } else if (action === 'completed') {
-        newStatus = REQUEST_STATUS.COMPLETED;
       }
 
       // Update request status
@@ -244,8 +246,10 @@ export default function Approvals() {
     { key: 'created_at', label: 'Date', sortable: true, render: (v) => formatDate(v) },
     { key: 'station', label: 'Station', render: (_, r) => r.stations?.code ?? '—' },
     { key: 'requested_by', label: 'Requested By', render: (_, r) => r.users_profile?.full_name ?? r.users_profile?.employee_id ?? '—' },
-    { key: 'item', label: 'Item', render: (_, r) => r.inventory_items?.name ?? '—' },
-    { key: 'quantity', label: 'Qty', render: (v, r) => `${v} ${r.inventory_items?.unit ?? ''}` },
+    { key: 'item', label: 'Item', render: (_, r) => r.inventory_items
+      ? <div className="cell-main"><strong>{r.inventory_items.name}</strong><span>{brandAndTender(r.inventory_items.rate_master)}</span></div>
+      : '—' },
+    { key: 'quantity', label: 'Qty', render: (v, r) => `${v} ${getDisplayUnit(r.inventory_items?.unit)}` },
     { key: 'prev_date', label: 'Prev. Taken', render: (_, r) => {
       const match = r.reason?.match(/^\[Previously Taken:\s*([^\]]+)\]/);
       return match ? (
@@ -307,12 +311,6 @@ export default function Approvals() {
               </Button>
             </>
           )}
-          {/* Mark completed */}
-          {(r.status === REQUEST_STATUS.APPROVED_SC || r.status === REQUEST_STATUS.APPROVED_ALS) && (
-            <Button variant="accent" size="sm" leftIcon={<CheckCircle2 size={12} />} onClick={() => openAction(r, 'completed')}>
-              Complete
-            </Button>
-          )}
         </div>
       ),
     },
@@ -327,7 +325,6 @@ export default function Approvals() {
     approved: { label: role === ROLES.HKTL ? 'Approve & Forward' : 'Approve', variant: 'success' },
     rejected: { label: 'Reject', variant: 'danger' },
     forwarded: { label: 'Forward to ALS', variant: 'warning' },
-    completed: { label: 'Mark as Completed', variant: 'accent' },
   };
 
   const pageSubtitle = `${requests.length} request${requests.length !== 1 ? 's' : ''} pending your action`;
@@ -386,6 +383,10 @@ export default function Approvals() {
         />
       </Card>
 
+      <p style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-gray-500)' }}>
+        Approvals are a record only. Stock and billing change when the item is entered in the Consumption Log.
+      </p>
+
       {/* Action Confirmation Modal */}
       <Modal
         isOpen={!!selected}
@@ -411,7 +412,8 @@ export default function Approvals() {
             {error && <Alert variant="danger" style={{ marginBottom: 'var(--space-4)' }}>{error}</Alert>}
             <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--font-size-sm)', color: 'var(--color-gray-600)' }}>
               <p><strong>Item:</strong> {selected.inventory_items?.name}</p>
-              <p><strong>Quantity:</strong> {selected.quantity} {selected.inventory_items?.unit}</p>
+              <p>{brandAndTender(selected.inventory_items?.rate_master)}</p>
+              <p><strong>Quantity:</strong> {selected.quantity} {getDisplayUnit(selected.inventory_items?.unit)}</p>
               <p><strong>Estimated Cost:</strong> ₹{Number(selected.estimated_cost ?? 0).toFixed(2)}</p>
               <p><strong>Station:</strong> {selected.stations?.code}</p>
               {(() => {

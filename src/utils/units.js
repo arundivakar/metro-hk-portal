@@ -70,6 +70,14 @@ export function toBaseValue(value, unit) {
 }
 
 /**
+ * A quantity as shown in edit forms, changed back for storage. Rounded because
+ * 1.1 * 1000 gives 1100.0000000000002.
+ */
+export function editedToBase(value, unit) {
+  return Math.round(toBaseValue(parseFloat(value), unit) * 1000) / 1000;
+}
+
+/**
  * True when a quantity has decimals but the item is counted in Nos.
  * The database refuses these too (migration 053).
  */

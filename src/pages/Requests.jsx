@@ -12,11 +12,12 @@ import { useStationStore } from '../store/stationStore';
 import { useInventory } from '../hooks/useInventory';
 import { supabase } from '../lib/supabase';
 import { ROLES, PRIORITY, APPROVAL_THRESHOLD, ALS_GROUPS } from '../lib/constants';
-import { toDisplayValue, toBillingQty } from '../utils/units';
+import { toBaseValue, toBillingQty, getDisplayUnit, formatStock, hasInvalidDecimals } from '../utils/units';
+import { brandAndTender } from '../utils/itemLabel';
+import { showLoadError } from '../lib/loadError';
 import { formatDate } from '../utils/dateHelpers';
 import toast from 'react-hot-toast';
 
-const today = new Date().toISOString().split('T')[0];
 
 export default function Requests() {
   const { role, profile } = useAuthStore();
@@ -56,7 +57,7 @@ export default function Requests() {
       let query = supabase.from('consumable_requests')
         .select(`
           *,
-          inventory_items ( name, unit ),
+          inventory_items ( name, unit, rate_master ( brand, tender_year ) ),
           stations ( code, name ),
           users_profile!consumable_requests_requested_by_fkey ( full_name )
         `)
@@ -83,6 +84,7 @@ export default function Requests() {
       setRequests(filteredData);
     } catch (err) {
       console.error(err);
+      showLoadError();
     } finally {
       setIsLoading(false);
     }
@@ -90,11 +92,14 @@ export default function Requests() {
 
   const selectedItem = items.find((i) => i.id === form.item_id);
   const unitRate = selectedItem?.rate_master?.unit_rate ?? 0;
-  const estimatedCost = form.quantity && unitRate ? toBillingQty(form.quantity, selectedItem?.unit, selectedItem?.rate_master?.nos_per_kg) * unitRate : 0;
+  const estimatedCost = form.quantity && unitRate ? toBillingQty(toBaseValue(form.quantity, selectedItem?.unit), selectedItem?.unit, selectedItem?.rate_master?.nos_per_kg) * unitRate : 0;
   const willForward = estimatedCost > APPROVAL_THRESHOLD;
 
   const selectedItemStock = inventory.find(i => i.item_id === form.item_id)?.current_stock || 0;
   const isOutOfStock = form.item_id && selectedItemStock <= 0;
+  // The quantity is typed in Ltr / Kg / Nos; stock is stored in ml / g / Nos
+  const isOverStock = Boolean(form.item_id && !isOutOfStock
+    && toBaseValue(form.quantity, selectedItem?.unit) > Number(selectedItemStock));
 
   const handleItemSelect = async (itemId) => {
     setForm((f) => ({ ...f, item_id: itemId, previous_taken_date: '' }));
@@ -144,6 +149,14 @@ export default function Requests() {
     setError('');
     if (!form.item_id || !form.quantity) {
       setError('Item and quantity are required.');
+      return;
+    }
+    if (isOverStock) {
+      setError(`Only ${formatStock(selectedItemStock, selectedItem?.unit)} in stock at this station.`);
+      return;
+    }
+    if (hasInvalidDecimals(form.quantity, selectedItem?.unit)) {
+      setError('Enter a whole number. Items counted in Nos cannot have decimals.');
       return;
     }
     setSubmitting(true);
@@ -219,13 +232,15 @@ export default function Requests() {
   const columns = [
     { key: 'created_at', label: 'Date', sortable: true, render: (v) => formatDate(v) },
     ...(role !== ROLES.HKS ? [{ key: 'station', label: 'Station', render: (_, r) => r.stations?.code ?? '—' }] : []),
-    { key: 'item', label: 'Item', render: (_, r) => r.inventory_items?.name ?? '—' },
+    { key: 'item', label: 'Item', render: (_, r) => r.inventory_items
+      ? <div className="cell-main" style={{ minWidth: 190 }}><strong>{r.inventory_items.name}</strong><span>{brandAndTender(r.inventory_items.rate_master)}</span></div>
+      : '—' },
     { key: 'photo', label: 'Photo', render: (_, r) => r.image_url ? (
       <a href={r.image_url} target="_blank" rel="noreferrer" title="View Full Image">
         <img src={r.image_url} alt="Condition" style={{ width: 40, height: 40, objectFit: 'cover', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }} />
       </a>
     ) : <span style={{ color: 'var(--text-muted)' }}>—</span> },
-    { key: 'quantity', label: 'Qty', render: (v, r) => `${v} ${r.inventory_items?.unit ?? ''}` },
+    { key: 'quantity', label: 'Qty', render: (v, r) => `${v} ${getDisplayUnit(r.inventory_items?.unit)}` },
     { key: 'prev_date', label: 'Prev. Taken', render: (_, r) => {
       const match = r.reason?.match(/^\[Previously Taken:\s*([^\]]+)\]/);
       return match ? (
@@ -247,7 +262,7 @@ export default function Requests() {
     ) }
   ];
 
-  const STATUS_OPTIONS = ['All', 'pending', 'approved_sc', 'forwarded_als', 'approved_als', 'rejected', 'completed'];
+  const STATUS_OPTIONS = ['All', 'pending', 'forwarded_sc', 'approved_sc', 'forwarded_als', 'approved_als', 'rejected'];
 
   return (
     <Layout
@@ -294,7 +309,7 @@ export default function Requests() {
         footer={
           <>
             <Button variant="outline" onClick={() => setShowForm(false)}>Cancel</Button>
-            <Button variant="primary" form="request-form" type="submit" isLoading={submitting} disabled={isOutOfStock}>
+            <Button variant="primary" form="request-form" type="submit" isLoading={submitting} disabled={isOutOfStock || isOverStock}>
               Submit Request
             </Button>
           </>
@@ -314,7 +329,7 @@ export default function Requests() {
                 })
                 .map((i) => (
                 <option key={i.id} value={i.id}>
-                  {i.name} ({i.unit}){i.rate_master?.tender_year ? ` [${i.rate_master.tender_year}]` : ''}
+                  {i.name} ({brandAndTender(i.rate_master)})
                 </option>
               ))}
             </select>
@@ -344,9 +359,14 @@ export default function Requests() {
           )}
           <div className="form-grid">
             <div className="form-group">
-              <label className="form-label form-label-required" htmlFor="req-qty">Quantity</label>
+              <label className="form-label form-label-required" htmlFor="req-qty">Quantity{selectedItem ? ` (${getDisplayUnit(selectedItem.unit)})` : ''}</label>
               <input id="req-qty" type="number" min="0.001" step="any" className="form-control"
                 value={form.quantity} onChange={(e) => setForm((f) => ({ ...f, quantity: e.target.value }))} required />
+              {selectedItem && !isOutOfStock && (
+                <small style={{ display: 'block', marginTop: 4, color: isOverStock ? 'var(--color-danger-600)' : 'var(--color-gray-500)' }}>
+                  {isOverStock ? 'Not enough stock. ' : ''}In stock: <strong>{formatStock(selectedItemStock, selectedItem.unit)}</strong>
+                </small>
+              )}
             </div>
             <div className="form-group">
               <label className="form-label" htmlFor="req-priority">Priority</label>
@@ -358,7 +378,7 @@ export default function Requests() {
           </div>
 
           {/* Cost preview */}
-          {selectedItem && form.quantity && !isOutOfStock && (
+          {selectedItem && form.quantity && !isOutOfStock && !isOverStock && (
             <Alert variant="info" style={{ marginBottom: 'var(--space-4)' }}>
               <strong>Estimated Cost: ₹{estimatedCost.toFixed(2)}</strong>
               {' — '}

@@ -8,6 +8,8 @@ import { useStationStore } from '../store/stationStore';
 import { ROLES, ALS_GROUPS, STATION_ORDER } from '../lib/constants';
 import { supabase, fetchAll } from '../lib/supabase';
 import { toDisplayValue, getDisplayUnit, toBillingQty } from '../utils/units';
+import { brandAndTender } from '../utils/itemLabel';
+import { showLoadError } from '../lib/loadError';
 
 // ─── ALS group colour map ──────────────────────────────────────────────────────
 const GROUP_COLORS = {
@@ -232,19 +234,20 @@ export default function Reports() {
   const loadDamageData = async () => {
     setIsLoadingDamage(true);
     try {
-      let damageQuery = supabase.from('consumable_assets')
-        .select('item_id, quantity, inventory_items!inner(name, unit)')
+      let damageQuery = supabase.from('station_inventory')
+        .select('item_id, quantity_disposed, inventory_items!inner(name, unit, rate_master(brand, tender_year))')
         .eq('inventory_items.category', 'Consumable')
-        .eq('status', 'disposed');
+        .gt('quantity_disposed', 0);
 
       if (role === ROLES.ALS || role === ROLES.HKTL) {
         const allowedStations = ALS_GROUPS[alsGroupFilter];
         if (allowedStations) {
-          const { data: stationsData } = await supabase
+          const { data: stationsData, error: stationsErr } = await supabase
             .from('stations')
             .select('id, code')
             .in('code', allowedStations)
             .eq('is_active', true);
+          if (stationsErr) throw stationsErr;
           const stationIds = (stationsData || []).map(s => s.id);
           if (stationIds.length > 0) {
             damageQuery = damageQuery.in('station_id', stationIds);
@@ -265,15 +268,16 @@ export default function Reports() {
       const damageMap = {};
       (damageData || []).forEach(d => {
         if (!damageMap[d.item_id]) {
-          damageMap[d.item_id] = { name: d.inventory_items?.name, unit: getDisplayUnit(d.inventory_items?.unit), total: 0 };
+          damageMap[d.item_id] = { name: d.inventory_items?.name, details: brandAndTender(d.inventory_items?.rate_master), unit: getDisplayUnit(d.inventory_items?.unit), total: 0 };
         }
-        damageMap[d.item_id].total += toDisplayValue(d.quantity, d.inventory_items?.unit);
+        damageMap[d.item_id].total += toDisplayValue(d.quantity_disposed, d.inventory_items?.unit);
       });
 
       const topDamaged = Object.values(damageMap).sort((a, b) => b.total - a.total);
       setDamagedItems(topDamaged);
     } catch (err) {
       console.error('Error loading damage report:', err);
+      showLoadError();
     } finally {
       setIsLoadingDamage(false);
     }
@@ -294,7 +298,8 @@ export default function Reports() {
         .gte('consumption_date', startDate)
         .lte('consumption_date', endDate);
 
-      const { data: logs } = await fetchAll(logsQuery);
+      const { data: logs, error: logsErr } = await fetchAll(logsQuery);
+      if (logsErr) throw logsErr;
 
       // Compute spend per station
       const spendMap = {};
@@ -338,6 +343,7 @@ export default function Reports() {
       setTotalSpend(total);
     } catch (err) {
       console.error('Error loading spend data:', err);
+      showLoadError();
     } finally {
       setIsLoadingChart(false);
     }
@@ -452,9 +458,9 @@ export default function Reports() {
         <CardBody style={{ padding: 0 }}>
           <DataTable
             columns={[
-              { key: 'name', label: 'Item Name' },
+              { key: 'name', label: 'Item Name', render: (v, r) => <div className="cell-main"><strong>{v}</strong><span>{r.details}</span></div> },
               {
-                key: 'total', label: 'Total Units Damaged / Disposed',
+                key: 'total', label: 'Disposed Now',
                 render: (v, r) => (
                   <span style={{ color: 'var(--color-danger-600)', fontWeight: 600 }}>{v} {r.unit}</span>
                 ),

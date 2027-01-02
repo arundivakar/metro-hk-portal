@@ -29,11 +29,17 @@ export const useAuthStore = create((set, get) => ({
   // Fetch user profile from users_profile table
   fetchProfile: async (user) => {
     try {
-      const { data: profile, error } = await supabase
+      const readProfile = () => supabase
         .from('users_profile')
         .select('*')
         .eq('id', user.id)
         .single();
+      let { data: profile, error } = await readProfile();
+      if (error) {
+        // Try once more: the connection may have dropped for a moment
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        ({ data: profile, error } = await readProfile());
+      }
 
       if (error) throw error;
 
@@ -45,6 +51,9 @@ export const useAuthStore = create((set, get) => ({
       });
     } catch (err) {
       console.error('Profile fetch error:', err);
+      // A dropped connection must not log out someone who is already working
+      const current = get();
+      if (current.isAuthenticated && current.user?.id === user.id) return;
       set({ user, profile: null, role: null, isAuthenticated: false });
     }
   },

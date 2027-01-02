@@ -8,16 +8,18 @@ import {
 import Layout from '../components/layout/Layout';
 import { Card, CardHeader, CardBody } from '../components/ui/Card';
 import DataTable from '../components/ui/DataTable';
+import ItemName from '../components/ui/ItemName';
 import { Badge } from '../components/ui/Badge';
 import Spinner from '../components/ui/Spinner';
 import { useAuthStore } from '../store/authStore';
 import { useStationStore } from '../store/stationStore';
-import { useInventory } from '../hooks/useInventory';
+import { useInventory, fetchUnusedItemIds } from '../hooks/useInventory';
 import { supabase, fetchAll } from '../lib/supabase';
 import { ROLES, ALS_GROUPS, STATION_ORDER } from '../lib/constants';
 import Modal from '../components/ui/Modal';
 import Button from '../components/ui/Button';
-import { getVerificationPeriodInfo, formatDate } from '../utils/dateHelpers';
+import { getVerificationPeriodInfo, formatDate, localDate } from '../utils/dateHelpers';
+import { showLoadError, throwIfFailed } from '../lib/loadError';
 import Alert from '../components/ui/Alert';
 
 const formatRupees = (value) => `₹${value.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -82,22 +84,23 @@ function StationDashboard({ station }) {
       const now = new Date();
       const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
 
-      const [received, consumedRes, requests, recentStock, recentConsumption, zeroStock] = await Promise.all([
+      const [received, consumedRes, requests, recentStock, recentConsumption, zeroStock, unusedIds] = await Promise.all([
         supabase.from('stock_received').select('id', { count: 'exact', head: true })
           .eq('station_id', sid).gte('received_date', monthStart)
           .or('supplier.neq.Opening Stock Initialization,supplier.is.null'),
         supabase.from('consumption_logs').select('remarks')
           .eq('station_id', sid).gte('consumption_date', monthStart),
         supabase.from('consumable_requests').select('id', { count: 'exact', head: true })
-          .eq('station_id', sid).in('status', ['pending', 'forwarded_als']),
-        supabase.from('stock_received').select('id, quantity, received_date, created_at, inventory_items(name,unit)')
+          .eq('station_id', sid).in('status', ['pending', 'forwarded_sc', 'forwarded_als']),
+        supabase.from('stock_received').select('id, quantity, received_date, created_at, inventory_items(name,unit,rate_master(brand,tender_year))')
           .eq('station_id', sid).order('received_date', { ascending: false }).order('created_at', { ascending: false }).limit(10)
           .or('supplier.neq.Opening Stock Initialization,supplier.is.null'),
-        supabase.from('consumption_logs').select('id, quantity_used, consumption_date, created_at, inventory_items(name,unit)')
+        supabase.from('consumption_logs').select('id, quantity_used, consumption_date, created_at, inventory_items(name,unit,rate_master(brand,tender_year))')
           .eq('station_id', sid).order('consumption_date', { ascending: false }).order('created_at', { ascending: false }).limit(10),
-        supabase.from('station_inventory').select('id', { count: 'exact', head: true })
-          .eq('station_id', sid).lte('current_stock', 0),
+        supabase.from('station_inventory').select('item_id').eq('station_id', sid).lte('current_stock', 0),
+        fetchUnusedItemIds(),
       ]);
+      throwIfFailed(received, consumedRes, requests, recentStock, recentConsumption, zeroStock);
 
       // Transfers out are not consumption
       const consumedCount = (consumedRes.data ?? []).filter(r =>
@@ -112,7 +115,7 @@ function StationDashboard({ station }) {
           const dispVal = toDisplayValue(r.quantity, dbUnit);
           const qty = dispUnit === 'Nos' ? Math.round(dispVal) : dispVal.toFixed(2);
           return {
-            id: r.id, type: 'in', item: r.inventory_items?.name ?? '—',
+            id: r.id, type: 'in', item: r.inventory_items?.name, source: r.inventory_items?.rate_master,
             qty: `+${qty} ${dispUnit}`,
             date: r.received_date, time: r.created_at,
           };
@@ -123,7 +126,7 @@ function StationDashboard({ station }) {
           const dispVal = toDisplayValue(r.quantity_used, dbUnit);
           const qty = dispUnit === 'Nos' ? Math.round(dispVal) : dispVal.toFixed(2);
           return {
-            id: r.id, type: 'out', item: r.inventory_items?.name ?? '—',
+            id: r.id, type: 'out', item: r.inventory_items?.name, source: r.inventory_items?.rate_master,
             qty: `−${qty} ${dispUnit}`,
             date: r.consumption_date, time: r.created_at,
           };
@@ -136,12 +139,13 @@ function StationDashboard({ station }) {
       setStats({
         receivedCount: received.count ?? 0,
         consumedCount,
-        zeroStockCount: zeroStock.count ?? 0,
+        zeroStockCount: zeroStock.data.filter((r) => !unusedIds.has(r.item_id)).length,
         pendingRequests: requests.count ?? 0,
         recentTx: txs,
       });
     } catch (err) {
       console.error('Dashboard stats error:', err);
+      showLoadError();
     } finally {
       setLoadingStats(false);
     }
@@ -165,7 +169,7 @@ function StationDashboard({ station }) {
   const lowColumns = [
     {
       key: 'item_name', label: 'Item', sortable: true,
-      render: (v, r) => <div className="cell-main"><strong>{v ?? '—'}</strong><span>{[r.brand_name, r.tender_year].filter(Boolean).join(', ')}</span></div>,
+      render: (v, r) => <ItemName name={v} source={r} />,
     },
     { key: 'current_stock', label: 'In stock', render: (v, r) => <strong className="qty-low">{formatQty(v, r.unit)}</strong> },
     { key: 'min_stock_level', label: 'Minimum', render: (v, r) => formatQty(v, r.unit) },
@@ -176,7 +180,7 @@ function StationDashboard({ station }) {
   ];
 
   const txColumns = [
-    { key: 'item', label: 'Item', sortable: true, render: (v) => <strong>{v}</strong> },
+    { key: 'item', label: 'Item', sortable: true, render: (v, r) => <ItemName name={v} source={r.source} /> },
     { key: 'type', label: 'Type', render: (v) => <Badge variant={v === 'in' ? 'success' : 'warning'}>{v === 'in' ? 'Received' : 'Out'}</Badge> },
     { key: 'qty', label: 'Quantity', render: (v, r) => <span className={r.type === 'in' ? 'qty-in' : ''}>{v}</span> },
     { key: 'date', label: 'Date', render: (v) => formatDate(v) },
@@ -237,7 +241,7 @@ function ALSDashboard() {
   const [pendingApprovals, setPendingApprovals] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   
-  const [verificationsMonth, setVerificationsMonth] = useState(new Date().toISOString().substring(0, 7)); // YYYY-MM
+  const [verificationsMonth, setVerificationsMonth] = useState(localDate().slice(0, 7)); // YYYY-MM
   const [verifications, setVerifications] = useState([]);
   const [loadingVerifications, setLoadingVerifications] = useState(true);
 
@@ -259,7 +263,8 @@ function ALSDashboard() {
         .eq('verification_month', verificationsMonth)
         .order('completed_at', { ascending: false });
 
-      if (!error && data) {
+      if (error) throw error;
+      if (data) {
         let finalData = data;
         if (allowedStations) {
           finalData = finalData.filter(v => allowedStations.includes(v.stations?.code));
@@ -286,6 +291,7 @@ function ALSDashboard() {
       }
     } catch (err) {
       console.error('Verifications fetch error:', err);
+      showLoadError();
     } finally {
       setLoadingVerifications(false);
     }
@@ -314,7 +320,8 @@ function ALSDashboard() {
         .select('station_id, quantity_used, remarks, inventory_items(unit, rate_master(unit_rate, nos_per_kg, tender_year))')
         .gte('consumption_date', monthStart);
         
-      const { data: allLogs } = await fetchAll(allLogsQuery);
+      const { data: allLogs, error: logsErr } = await fetchAll(allLogsQuery);
+      if (logsErr) throw logsErr;
 
       const spendByStation = {};
       if (allLogs) {
@@ -350,7 +357,7 @@ function ALSDashboard() {
       // 2. Fetch pending approvals for those stations
       let query = supabase.from('consumable_requests')
         .select('id', { count: 'exact', head: true })
-        .in('status', ['pending', 'forwarded_als']);
+        .in('status', ['pending', 'forwarded_sc', 'forwarded_als']);
 
       if (allowedStations && stationIds.length > 0) {
         query = query.in('station_id', stationIds);
@@ -360,11 +367,13 @@ function ALSDashboard() {
       }
       
       const pendingRes = await query;
+      throwIfFailed(pendingRes);
 
       setStations(filteredStations);
       setPendingApprovals(pendingRes.count ?? 0);
     } catch (err) {
       console.error('ALS dashboard error:', err);
+      showLoadError();
     } finally {
       setIsLoading(false);
     }
@@ -373,7 +382,7 @@ function ALSDashboard() {
   // Station Detail Modal State
   const [selectedStationDetail, setSelectedStationDetail] = useState(null);
   const [modalTab, setModalTab] = useState('stock'); // 'stock' or 'consumption'
-  const [modalMonth, setModalMonth] = useState(new Date().toISOString().substring(0, 7)); // YYYY-MM
+  const [modalMonth, setModalMonth] = useState(localDate().slice(0, 7)); // YYYY-MM
   const [stationStock, setStationStock] = useState([]);
   const [stationConsumption, setStationConsumption] = useState([]);
   const [isModalLoading, setIsModalLoading] = useState(false);
@@ -396,22 +405,25 @@ function ALSDashboard() {
       const endDate = `${yearStr}-${monthStr}-${String(lastDay).padStart(2, '0')}`; // Last day of month
 
       if (modalTab === 'stock') {
-        const { data } = await supabase
+        const { data, error } = await supabase
           .from('v_station_inventory_summary')
           .select('*')
           .eq('station_id', selectedStationDetail.id);
+        if (error) throw error;
         setStationStock(data ?? []);
       } else {
-        const { data } = await supabase
+        const { data, error } = await supabase
           .from('consumption_logs')
-          .select('*, inventory_items(name, unit, rate_master(unit_rate, nos_per_kg))')
+          .select('*, inventory_items(name, unit, rate_master(unit_rate, nos_per_kg, brand, tender_year))')
           .eq('station_id', selectedStationDetail.id)
           .gte('consumption_date', startDate)
           .lte('consumption_date', endDate);
+        if (error) throw error;
         setStationConsumption(data ?? []);
       }
     } catch (err) {
       console.error('Modal fetch error:', err);
+      showLoadError();
     } finally {
       setIsModalLoading(false);
     }
@@ -545,7 +557,7 @@ function ALSDashboard() {
         {modalTab === 'stock' && (
           <DataTable
             columns={[
-              { key: 'item_name', label: 'Item Name', sortable: true },
+              { key: 'item_name', label: 'Item Name', sortable: true, render: (v, r) => <ItemName name={v} source={r} /> },
               { key: 'category', label: 'Category' },
               { key: 'current_stock', label: 'Quantity on Hand', render: (v, r) => {
                 const dbUnit   = r.unit ?? 'Nos';
@@ -581,7 +593,7 @@ function ALSDashboard() {
             <DataTable
               columns={[
                 { key: 'consumption_date', label: 'Date', sortable: true, render: (v) => formatDate(v) },
-                { key: 'item_name', label: 'Item', render: (_, r) => r.inventory_items?.name ?? '—' },
+                { key: 'item_name', label: 'Item', render: (_, r) => <ItemName name={r.inventory_items?.name} source={r.inventory_items?.rate_master} /> },
                 { key: 'quantity_used', label: 'Quantity Used', render: (v, r) => {
                   const dbUnit   = r.inventory_items?.unit ?? 'Nos';
                   const dispUnit = getDisplayUnit(dbUnit);

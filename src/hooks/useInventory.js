@@ -1,5 +1,15 @@
 import { useState, useCallback } from 'react';
 import { supabase } from '../lib/supabase';
+import { showLoadError } from '../lib/loadError';
+
+/**
+ * Items with no stock and no entry at any station. An empty set until migration
+ * 054 is run, so every item is then listed as before.
+ */
+export async function fetchUnusedItemIds() {
+  const { data, error } = await supabase.rpc('fn_unused_item_ids');
+  return new Set(error ? [] : data);
+}
 
 export function useInventory(stationId) {
   const [inventory, setInventory] = useState([]);
@@ -22,6 +32,7 @@ export function useInventory(stationId) {
       setInventory(data ?? []);
     } catch (err) {
       setError(err.message);
+      showLoadError();
     } finally {
       setIsLoading(false);
     }

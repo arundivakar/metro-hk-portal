@@ -11,10 +11,12 @@ import { useStationStore } from '../store/stationStore';
 import { supabase } from '../lib/supabase';
 import { ROLES } from '../lib/constants';
 import { toDisplayValue, getDisplayUnit, toBaseValue } from '../utils/units';
-import { formatDate } from '../utils/dateHelpers';
+import { formatDate, localDate } from '../utils/dateHelpers';
+import { brandAndTender } from '../utils/itemLabel';
+import ItemName from '../components/ui/ItemName';
+import { showLoadError, throwIfFailed } from '../lib/loadError';
 import toast from 'react-hot-toast';
 
-const today = new Date().toISOString().split('T')[0];
 
 export default function DepotTransfer() {
   const { role, profile } = useAuthStore();
@@ -40,7 +42,7 @@ export default function DepotTransfer() {
     source_station_id: '',
     item_id: '',
     quantity: '',
-    transfer_date: today,
+    transfer_date: localDate(),
     remarks: '',
   });
   const [sourceItems, setSourceItems] = useState([]);
@@ -50,7 +52,7 @@ export default function DepotTransfer() {
   const [receiveForm, setReceiveForm] = useState({
     item_id: '',
     quantity: '',
-    received_date: today,
+    received_date: localDate(),
     invoice_number: '',
     unit_rate: '',
     remarks: '',
@@ -60,7 +62,7 @@ export default function DepotTransfer() {
   const [editingLog, setEditingLog] = useState(null);
   const [editForm, setEditForm] = useState({
     quantity: '',
-    date: today,
+    date: localDate(),
     remarks: '',
   });
 
@@ -77,7 +79,7 @@ export default function DepotTransfer() {
       const [sentRes, receivedRes, itemsRes, stationsRes] = await Promise.all([
         // Sent to Depot: consumption_logs across all stations with Depot Transfer Out remarks
         supabase.from('consumption_logs')
-          .select('*, inventory_items(name, unit), stations(code, name), users_profile(full_name)')
+          .select('*, inventory_items(name, unit, rate_master(brand, tender_year)), stations(code, name), users_profile(full_name)')
           .like('remarks', 'Depot Transfer Out%')
           .gte('consumption_date', startDate)
           .lte('consumption_date', endDate)
@@ -85,7 +87,7 @@ export default function DepotTransfer() {
 
         // Received from Depot: stock_received across all stations where supplier='DEPOT'
         supabase.from('stock_received')
-          .select('*, inventory_items(name, unit, rate_master(nos_per_kg)), stations!station_id(code, name), users_profile(full_name)')
+          .select('*, inventory_items(name, unit, rate_master(nos_per_kg, brand, tender_year)), stations!station_id(code, name), users_profile(full_name)')
           .eq('supplier', 'DEPOT')
           .gte('received_date', startDate)
           .lte('received_date', endDate)
@@ -93,7 +95,7 @@ export default function DepotTransfer() {
 
         // Catalogue for form dropdowns
         supabase.from('inventory_items')
-          .select('id, name, unit, rate_master(unit_rate)')
+          .select('id, name, unit, rate_master(unit_rate, brand, tender_year)')
           .order('name'),
 
         // All active stations for the source-station picker
@@ -102,6 +104,8 @@ export default function DepotTransfer() {
           .eq('is_active', true)
           .order('code'),
       ]);
+
+      throwIfFailed(sentRes, receivedRes, itemsRes, stationsRes);
 
       const sent = (sentRes.data ?? []).map(r => ({ ...r, _type: 'send', _date: r.consumption_date }));
       const received = (receivedRes.data ?? []).map(r => ({ ...r, _type: 'receive', _date: r.received_date }));
@@ -112,6 +116,7 @@ export default function DepotTransfer() {
       setStations(stationsRes.data ?? []);
     } catch (err) {
       console.error('DepotTransfer loadData error:', err);
+      showLoadError();
     } finally {
       setIsLoading(false);
     }
@@ -127,7 +132,7 @@ export default function DepotTransfer() {
     if (!stationId) return;
     const { data } = await supabase
       .from('v_station_inventory_summary')
-      .select('item_id, item_name, unit, current_stock')
+      .select('item_id, item_name, unit, current_stock, brand_name, tender_year')
       .eq('station_id', stationId)
       .gt('current_stock', 0)
       .order('item_name');
@@ -135,7 +140,7 @@ export default function DepotTransfer() {
     const itemList = [];
     (data || []).forEach(r => {
       map[r.item_id] = r.current_stock;
-      itemList.push({ id: r.item_id, name: r.item_name, unit: r.unit });
+      itemList.push({ id: r.item_id, name: r.item_name, unit: r.unit, details: brandAndTender(r) });
     });
     setSourceStockMap(map);
     setSourceItems(itemList);
@@ -294,8 +299,8 @@ export default function DepotTransfer() {
   const closeModal = () => {
     setShowModal(false);
     setError('');
-    setSendForm({ source_station_id: '', item_id: '', quantity: '', transfer_date: today, remarks: '' });
-    setReceiveForm({ item_id: '', quantity: '', received_date: today, invoice_number: '', unit_rate: '', remarks: '' });
+    setSendForm({ source_station_id: '', item_id: '', quantity: '', transfer_date: localDate(), remarks: '' });
+    setReceiveForm({ item_id: '', quantity: '', received_date: localDate(), invoice_number: '', unit_rate: '', remarks: '' });
     setSourceItems([]);
     setSourceStockMap({});
   };
@@ -333,7 +338,11 @@ export default function DepotTransfer() {
           <Button
             variant="accent"
             leftIcon={<Plus size={16} />}
-            onClick={() => { setShowModal(true); setTransferType('send'); setError(''); }}
+            onClick={() => {
+              setSendForm(f => ({ ...f, transfer_date: localDate() }));
+              setReceiveForm(f => ({ ...f, received_date: localDate() }));
+              setShowModal(true); setTransferType('send'); setError('');
+            }}
           >
             New Depot Transfer
           </Button>
@@ -422,7 +431,7 @@ export default function DepotTransfer() {
                         </span>
                       </td>
                       <td style={{ padding: '8px 12px', fontWeight: 600, color: 'var(--color-primary-700)' }}>{stationCode}</td>
-                      <td style={{ padding: '8px 12px' }}>{log.inventory_items?.name ?? '—'}</td>
+                      <td style={{ padding: '8px 12px' }}><ItemName name={log.inventory_items?.name} source={log.inventory_items?.rate_master} /></td>
                       <td style={{ padding: '8px 12px', textAlign: 'right', fontWeight: isSend ? 600 : 400, color: isSend ? '#c2410c' : 'var(--color-gray-300)' }}>
                         {isSend ? fmtQty : '—'}
                       </td>
@@ -539,7 +548,7 @@ export default function DepotTransfer() {
                     const raw = sourceStockMap[i.id] || 0;
                     const dv = toDisplayValue(raw, i.unit);
                     const fmt = du === 'Nos' ? `${Math.round(dv)} Nos` : `${dv.toFixed(2)} ${du}`;
-                    return <option key={i.id} value={i.id}>{i.name} (Stock: {fmt})</option>;
+                    return <option key={i.id} value={i.id}>{i.name} ({i.details} | Stock: {fmt})</option>;
                   })}
                 </select>
                 {sourceItems.length === 0 && <small style={{ color: 'var(--color-warning-600)' }}>No stock available at this station.</small>}
@@ -585,7 +594,7 @@ export default function DepotTransfer() {
             <div className="form-group">
               <label className="form-label form-label-required">Item</label>
               <SearchableSelect
-                options={items.map(i => ({ value: i.id, label: i.name }))}
+                options={items.map(i => ({ value: i.id, label: i.name, sublabel: brandAndTender(i.rate_master) }))}
                 value={receiveForm.item_id}
                 onChange={val => setReceiveForm(f => ({
                   ...f,
@@ -651,6 +660,7 @@ export default function DepotTransfer() {
             {error && <Alert variant="danger" style={{ marginBottom: 'var(--space-4)' }}>{error}</Alert>}
             <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--font-size-sm)', color: 'var(--color-gray-600)' }}>
               <p><strong>Item:</strong> {editingLog.inventory_items?.name}</p>
+              <p>{brandAndTender(editingLog.inventory_items?.rate_master)}</p>
               <p><strong>Station:</strong> {editingLog.stations?.code}</p>
             </div>
             <div className="form-group">

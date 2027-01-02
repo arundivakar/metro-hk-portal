@@ -9,7 +9,8 @@ import { Badge } from '../components/ui/Badge';
 import Alert from '../components/ui/Alert';
 import { useAuthStore } from '../store/authStore';
 import { useStationStore } from '../store/stationStore';
-import { useInventory } from '../hooks/useInventory';
+import { useInventory, fetchUnusedItemIds } from '../hooks/useInventory';
+import { showLoadError } from '../lib/loadError';
 import { ROLES, ALS_GROUPS } from '../lib/constants';
 import { supabase } from '../lib/supabase';
 import Modal from '../components/ui/Modal';
@@ -32,6 +33,7 @@ export default function Inventory() {
   const canEditMaster = role === ROLES.SC && selectedStation?.code === 'PNCU';
   const [search, setSearch] = useState('');
   const [filters, setFilters] = useState(NO_FILTERS);
+  const [unusedIds, setUnusedIds] = useState(new Set());
   const [allStationsInventory, setAllStationsInventory] = useState([]);
   const [alsLoading, setAlsLoading] = useState(false);
 
@@ -47,6 +49,8 @@ export default function Inventory() {
   const { inventory, isLoading, fetchInventory, getLowStockItems } = useInventory(
     (role !== ROLES.ALS && role !== ROLES.HKTL) ? selectedStation?.id : null
   );
+
+  useEffect(() => { fetchUnusedItemIds().then(setUnusedIds); }, []);
 
   useEffect(() => {
     if ((role !== ROLES.ALS && role !== ROLES.HKTL) && selectedStation?.id) {
@@ -68,6 +72,7 @@ export default function Inventory() {
       setAllStationsInventory(data ?? []);
     } catch (err) {
       console.error('ALS inventory error:', err);
+      showLoadError();
     } finally {
       setAlsLoading(false);
     }
@@ -197,13 +202,15 @@ export default function Inventory() {
 
   const isOverview = role === ROLES.ALS || role === ROLES.HKTL;
   const filteredData = listedData.filter((row) => {
+    // Items no station has ever had are listed only when asked for
+    if (unusedIds.has(row.item_id) !== (filters.stock === 'unused')) return false;
     const name = (row.item_name ?? '').toLowerCase();
     const matchSearch = !search || name.includes(search.toLowerCase());
     const matchCategory = filters.category === 'All' || row.category === filters.category;
     const matchTender = filters.tenderYear === 'All' || tenderOf(row).toLowerCase() === filters.tenderYear.toLowerCase();
     const matchBrand = filters.brand === 'All' || brandOf(row).toLowerCase() === filters.brand.toLowerCase();
     const inStock = Number(row.current_stock) > 0;
-    const matchStock = filters.stock === 'All'
+    const matchStock = filters.stock === 'All' || filters.stock === 'unused'
       || (filters.stock === 'in' && inStock)
       || (filters.stock === 'low' && inStock && row.is_low_stock)
       || (filters.stock === 'out' && !inStock);
@@ -350,7 +357,7 @@ export default function Inventory() {
     {
       key: 'stock', label: 'Stock', all: 'All stock levels',
       // Minimum levels are per station, so the all-station list has no "running low"
-      options: [['in', 'In stock'], ...(isOverview ? [] : [['low', 'Running low']]), ['out', 'Out of stock']],
+      options: [['in', 'In stock'], ...(isOverview ? [] : [['low', 'Running low']]), ['out', 'Out of stock'], ...(unusedIds.size ? [['unused', 'Never used']] : [])],
     },
   ];
 

@@ -12,9 +12,10 @@ export function useAuth() {
 
     // Listen for auth state changes (session refresh, tab focus, etc.)
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      async (event, session) => {
+      (event, session) => {
         if (event === 'SIGNED_IN' && session?.user) {
-          await useAuthStore.getState().fetchProfile(session.user);
+          // Not awaited here: Supabase waits for this callback before it answers other requests
+          setTimeout(() => useAuthStore.getState().fetchProfile(session.user), 0);
         } else if (event === 'SIGNED_OUT') {
           useAuthStore.setState({
             user: null,
