@@ -480,9 +480,9 @@ export default function StockMovement() {
     }
   };
 
-  // A station opens the same item details here as from its Inventory page
-  const itemName = (id, name) => (role === ROLES.SC && id
-    ? <Link className="item-link" to={`/inventory/stock-history/${id}`} state={{ from: 'consumption', month: selectedMonth, tab: activeTab }} title="Open the item's stock and consumption details">{name}</Link>
+  // Opens the same item details as from the Inventory page
+  const itemName = (id, name) => (id
+    ? <Link className="item-link" to={`/inventory/${role === ROLES.SC ? 'stock-history' : 'analysis'}/${id}`} state={{ from: 'consumption', month: selectedMonth, tab: activeTab }} title="Open the item's consumption details">{name}</Link>
     : <strong>{name}</strong>);
 
   const columns = [
