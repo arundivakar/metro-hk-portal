@@ -793,27 +793,28 @@ export function buildItemStockHistory({
     });
   }
 
-  const assetLifecycle = inventoryRow
-    ? {
-        quantityInUse: round3(inventoryRow.quantity_in_use),
-        quantityDamaged: round3(inventoryRow.quantity_damaged),
-        quantityDisposed: round3(inventoryRow.quantity_disposed),
-        quantityScrapped: round3(inventoryRow.quantity_scrapped),
-      }
-    : {
-        quantityInUse: 0,
-        quantityDamaged: 0,
-        quantityDisposed: 0,
-        quantityScrapped: 0,
-      };
+  const isConsumable = item?.category === 'Consumable';
+  const assetLifecycle =
+    isConsumable && inventoryRow
+      ? {
+          quantityInUse: round3(inventoryRow.quantity_in_use),
+          quantityDamaged: round3(inventoryRow.quantity_damaged),
+          quantityDisposed: round3(inventoryRow.quantity_disposed),
+          quantityScrapped: round3(inventoryRow.quantity_scrapped),
+        }
+      : {
+          quantityInUse: 0,
+          quantityDamaged: 0,
+          quantityDisposed: 0,
+          quantityScrapped: 0,
+        };
   assetLifecycle.totalTracked = round3(
     assetLifecycle.quantityInUse +
       assetLifecycle.quantityDamaged +
       assetLifecycle.quantityDisposed +
       assetLifecycle.quantityScrapped
   );
-  assetLifecycle.hasActivity =
-    item?.category === 'Consumables' || assetLifecycle.totalTracked > 0;
+  assetLifecycle.hasActivity = isConsumable;
 
   const lastUpdatedIST = inventoryRow?.last_updated ? formatISTDateTime(inventoryRow.last_updated) : '—';
   const zeroMovementInitialOrigin = Boolean(

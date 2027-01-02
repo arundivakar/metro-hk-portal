@@ -141,13 +141,16 @@ export default function PrintChecklist() {
         };
       });
 
-      let finalData = items.map(item => ({
-        ...item,
-        supplier:          supplierMap[item.item_id] || '',
-        in_use:            assetMap[item.item_id]?.in_use            || 0,
-        partially_damaged: assetMap[item.item_id]?.partially_damaged || 0,
-        disposed:          assetMap[item.item_id]?.disposed          || 0,
-      })).filter(item =>
+      let finalData = items.map(item => {
+        const isConsumable = item.category === 'Consumable';
+        return {
+          ...item,
+          supplier:          supplierMap[item.item_id] || '',
+          in_use:            isConsumable ? (assetMap[item.item_id]?.in_use            || 0) : 0,
+          partially_damaged: isConsumable ? (assetMap[item.item_id]?.partially_damaged || 0) : 0,
+          disposed:          isConsumable ? (assetMap[item.item_id]?.disposed          || 0) : 0,
+        };
+      }).filter(item =>
         Number(item.current_stock) > 0 ||
         item.in_use > 0 ||
         item.partially_damaged > 0 ||
