@@ -867,3 +867,7 @@ select.form-control {
   .table-actions-visible th:first-child,
   .table-actions-visible td:first-child { display: none; }
 }
+
+/* Item name that opens the item's details */
+.item-link { font-weight: 600; color: var(--color-primary-700); text-decoration: none; }
+.item-link:hover, .item-link:focus-visible { text-decoration: underline; }

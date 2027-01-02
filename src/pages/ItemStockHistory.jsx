@@ -1,18 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link, Navigate, useParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useParams } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowLeft,
-  Calendar,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
   History,
-  Layers,
-  MapPin,
-  Package,
   ShieldAlert,
 } from 'lucide-react';
 import Layout from '../components/layout/Layout';
@@ -25,7 +21,7 @@ import { fetchAll, supabase } from '../lib/supabase';
 import { useAuthStore } from '../store/authStore';
 import { useStationStore } from '../store/stationStore';
 import { formatDate } from '../utils/dateHelpers';
-import { getDisplayUnit, toDisplayValue } from '../utils/units';
+import { toDisplayValue } from '../utils/units';
 import {
   buildFYOptions,
   buildItemStockHistory,
@@ -61,6 +57,7 @@ function renderNumCell(value, unit, { kind = 'neutral', negativeClass = 'stock-h
 
 export default function ItemStockHistory() {
   const { itemId } = useParams();
+  const origin = useLocation().state; // the Consumption Log month and tab it was opened from
   const { role } = useAuthStore();
   const { selectedStation } = useStationStore();
 
@@ -249,48 +246,88 @@ export default function ItemStockHistory() {
   };
 
   const unit = item?.unit || 'Nos';
-  const displayUnit = getDisplayUnit(unit);
   const rateInfo = item?.rate_master || null;
-  const stationLabel = selectedStation
-    ? `${selectedStation.code} — ${selectedStation.name}`
-    : 'Station';
-
+  const assets = history.assetLifecycle;
   const errorIssues = history.reconciliationIssues.filter((i) => i.severity === 'error');
   const advisoryIssues = history.reconciliationIssues.filter((i) => i.severity === 'warning');
 
+  // Months before the portal and months to come are listed only when they have entries
+  const visibleMonths = history.months.filter((m) => m.transactionCount > 0 || m.corrections.length > 0 || (!m.isPrePortal && !m.isFuture));
+
+  const fy = history.fySummary;
+  const qty = (value) => formatHistoryQuantity(value, unit);
+  const figures = [
+    { label: 'Stock now', value: history.hasInventoryRow ? qty(history.liveCurrentStock) : 'Not stocked', main: true, isNegative: history.liveCurrentStock < -0.001 },
+    { label: 'Stock on 01-07-2026', value: history.hasInventoryRow ? qty(history.julyBaseline) : '—', isNegative: history.julyBaseline < -0.001 },
+    { label: 'Received', value: qty(fy.totalReceived) },
+    { label: 'Transfer in', value: qty(fy.totalTransferIn) },
+    { label: 'Transfer out', value: qty(fy.totalTransferOut) },
+    { label: 'Consumed', value: qty(fy.totalConsumed) },
+  ];
+  const assetFigures = assets.hasActivity ? [
+    { label: 'In use', value: qty(assets.quantityInUse) },
+    { label: 'Damaged', value: qty(assets.quantityDamaged) },
+    { label: 'Disposed', value: qty(assets.quantityDisposed) },
+    { label: 'Scrapped', value: qty(assets.quantityScrapped) },
+  ] : [];
+  const renderFigure = ({ label, value, main, isNegative }) => (
+    <div key={label} className={`item-figure ${main ? 'is-main' : ''} ${isNegative ? 'is-negative' : ''}`}>
+      <span>{label}</span>
+      <strong>{value}</strong>
+    </div>
+  );
+
+  const notes = [
+    ...errorIssues,
+    ...(history.hasCurrentMonthMismatch ? [{ code: 'live', title: 'Stock now and entries up to today differ', detail: `Stock now is ${qty(history.liveCurrentStock)}, but entries up to today give ${qty(history.calculatedAsOfToday)}. Entries dated after today can cause this.` }] : []),
+    ...advisoryIssues,
+    ...(history.zeroMovementInitialOrigin ? [{ code: 'origin', title: 'Opening stock only', detail: `The stock of ${qty(history.liveCurrentStock)} was set when the portal started. No receipt, transfer or consumption has been entered since 01-07-2026.` }] : []),
+    ...history.corrections.map((corr) => ({
+      code: corr.id, title: `Opening stock corrected from ${qty(corr.oldOpeningStock)} to ${qty(corr.newOpeningStock)}`,
+      detail: `${corr.appliedAtFormatted}${corr.isPostJuly ? ' (after July)' : ''}. Reason: ${corr.reason}`,
+    })),
+  ];
+
+  const details = item && [
+    `Brand: ${rateInfo?.brand || 'Not specified'}`,
+    `Tender: ${rateInfo?.tender_year || 'Not specified'}`,
+    rateInfo?.supplier && `Supplier: ${rateInfo.supplier}`,
+    rateInfo?.unit_rate != null && `Rate: ₹${Number(rateInfo.unit_rate).toFixed(2)}`,
+    item.min_stock_level != null && `Min level: ${qty(item.min_stock_level)}`,
+    item.is_active === false && 'Inactive item',
+  ].filter(Boolean).join(' | ');
+
   return (
     <Layout
-      title="Item Stock Movement History"
-      subtitle={`${stationLabel} • Station Inventory Audit (Read-Only)`}
+      title={item && !loading ? item.name : 'Item Details'}
+      subtitle={item && !loading ? details : selectedStation?.name}
+      actions={(
+        <div>
+          <select
+            id="stock-history-fy-select"
+            className="stock-history-fy-select"
+            aria-label="Financial year"
+            value={selectedFY}
+            onChange={handleFYChange}
+            disabled={loading}
+          >
+            {fyOptions.map((year) => (
+              <option key={year} value={year}>FY {year}</option>
+            ))}
+          </select>
+          {origin?.from === 'consumption' ? (
+            <Link to="/stock-movement" state={{ month: origin.month, tab: origin.tab }} className="stock-history-back-link">
+              <ArrowLeft size={16} /> Consumption Log
+            </Link>
+          ) : (
+            <Link to="/inventory" className="stock-history-back-link">
+              <ArrowLeft size={16} /> Inventory
+            </Link>
+          )}
+        </div>
+      )}
     >
       <div className="stock-history-page">
-        <div className="stock-history-topbar">
-          <Link to="/inventory" className="stock-history-back-link">
-            <ArrowLeft size={16} />
-            Back to Inventory
-          </Link>
-
-          <div className="stock-history-controls">
-            <label className="stock-history-fy-label" htmlFor="stock-history-fy-select">
-              <Calendar size={16} />
-              Financial Year:
-            </label>
-            <select
-              id="stock-history-fy-select"
-              className="stock-history-fy-select"
-              value={selectedFY}
-              onChange={handleFYChange}
-              disabled={loading}
-            >
-              {fyOptions.map((fy) => (
-                <option key={fy} value={fy}>
-                  FY {fy} (Apr–Mar)
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
         {loading && (
           <Card>
             <CardBody style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.75rem', padding: '3rem' }}>
@@ -314,220 +351,27 @@ export default function ItemStockHistory() {
 
         {!loading && !error && item && (
           <>
-            {/* Item & Station Metadata Banner */}
-            <div className="stock-history-banner">
-              <div>
-                <div className="stock-history-item-title-row">
-                  <Package size={20} style={{ color: 'var(--color-primary-700, #0f766e)' }} />
-                  <h2 className="stock-history-item-name">{item.name}</h2>
-                  <Badge variant="primary">{item.category || 'Item'}</Badge>
-                  <Badge variant="neutral">Unit: {displayUnit}</Badge>
-                  {item.is_active === false && (
-                    <Badge variant="warning">Inactive Master Item</Badge>
-                  )}
-                </div>
-
-                <div className="stock-history-meta-list">
-                  <span className="stock-history-meta-item">
-                    Brand: <strong>{rateInfo?.brand || '—'}</strong>
-                  </span>
-                  <span className="stock-history-meta-item">
-                    Default Supplier: <strong>{rateInfo?.supplier || '—'}</strong>
-                  </span>
-                  <span className="stock-history-meta-item">
-                    Tender Year: <strong>{rateInfo?.tender_year || '—'}</strong>
-                  </span>
-                  <span className="stock-history-meta-item">
-                    Unit Rate:{' '}
-                    <strong>
-                      {rateInfo?.unit_rate != null ? `₹${Number(rateInfo.unit_rate).toFixed(2)}` : '—'}
-                    </strong>
-                  </span>
-                  {item.min_stock_level != null && (
-                    <span className="stock-history-meta-item">
-                      Min Level: <strong>{formatHistoryQuantity(item.min_stock_level, unit)}</strong>
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              <div className="stock-history-station-chip" title="Strictly filtered to your active station">
-                <MapPin size={15} />
-                {stationLabel}
-              </div>
+            <div className="item-figures">
+              {figures.map(renderFigure)}
+              {assetFigures.length > 0 && <div className="item-figures-assets">{assetFigures.map(renderFigure)}</div>}
             </div>
 
-            {/* KPI Summary Cards */}
-            <div className="stock-history-kpi-grid">
-              <div className="stock-history-kpi-card stock-history-kpi-card--live">
-                <div className="stock-history-kpi-label">
-                  <span>Live Current Stock</span>
-                  <Badge variant="primary">DB Live</Badge>
-                </div>
-                <div
-                  className={`stock-history-kpi-value ${
-                    history.liveCurrentStock !== null && history.liveCurrentStock < -0.001
-                      ? 'stock-history-kpi-value--negative'
-                      : ''
-                  }`}
-                >
-                  {history.hasInventoryRow
-                    ? formatHistoryQuantity(history.liveCurrentStock, unit)
-                    : 'Not Stocked'}
-                </div>
-                <div className="stock-history-kpi-sub">
-                  {history.hasInventoryRow
-                    ? `Last updated: ${history.lastUpdatedIST}`
-                    : 'No station_inventory record for this item at this station.'}
-                </div>
-              </div>
-
-              <div className="stock-history-kpi-card">
-                <div className="stock-history-kpi-label">
-                  <span>Jul 2026 Initial Baseline</span>
-                  <Badge variant="info">01-07-2026</Badge>
-                </div>
-                <div
-                  className={`stock-history-kpi-value ${
-                    history.julyBaseline < -0.001 ? 'stock-history-kpi-value--negative' : ''
-                  }`}
-                >
-                  {history.hasInventoryRow
-                    ? formatHistoryQuantity(history.julyBaseline, unit)
-                    : '—'}
-                </div>
-                <div className="stock-history-kpi-sub">
-                  Implied starting stock on 01-07-2026 (initial CSV setup + any opening corrections).
-                </div>
-              </div>
-
-              <div className="stock-history-kpi-card">
-                <div className="stock-history-kpi-label">
-                  <span>FY {selectedFY} Activity</span>
-                  <Badge variant="neutral">{history.fySummary.transactionCount} tx</Badge>
-                </div>
-                <div className="stock-history-kpi-value" style={{ fontSize: '1.05rem', lineHeight: 1.35 }}>
-                  <div>
-                    In:{' '}
-                    {formatHistoryQuantity(
-                      history.fySummary.totalReceived + history.fySummary.totalTransferIn,
-                      unit
-                    )}
-                  </div>
-                  <div>
-                    Out:{' '}
-                    {formatHistoryQuantity(
-                      history.fySummary.totalConsumed + history.fySummary.totalTransferOut,
-                      unit
-                    )}
-                  </div>
-                </div>
-                <div className="stock-history-kpi-sub">
-                  All-time logged records at station: {history.totalRecordsAllTime}
-                </div>
-              </div>
-
-              <div
-                className={`stock-history-kpi-card ${
-                  history.hasReconciliationRequired
-                    ? 'stock-history-kpi-card--danger'
-                    : history.hasAdvisories
-                    ? 'stock-history-kpi-card--warning'
-                    : ''
-                }`}
-              >
-                <div className="stock-history-kpi-label">
-                  <span>Audit Status</span>
-                  {history.hasReconciliationRequired ? (
-                    <Badge variant="danger">Action Needed</Badge>
-                  ) : history.hasAdvisories ? (
-                    <Badge variant="warning">Review</Badge>
-                  ) : (
-                    <Badge variant="success">Consistent</Badge>
-                  )}
-                </div>
-                <div className="stock-history-kpi-value" style={{ fontSize: '1.1rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                  {history.hasReconciliationRequired ? (
-                    <>
-                      <ShieldAlert size={19} style={{ color: 'var(--color-danger-700, #b91c1c)' }} />
-                      <span>Requires Reconciliation</span>
-                    </>
-                  ) : history.hasAdvisories ? (
-                    <>
-                      <AlertTriangle size={19} style={{ color: 'var(--color-warning-700, #b45309)' }} />
-                      <span>{advisoryIssues.length} Audit Note(s)</span>
-                    </>
-                  ) : (
-                    <>
-                      <CheckCircle2 size={19} style={{ color: 'var(--color-success-700, #15803d)' }} />
-                      <span>No Anomalies</span>
-                    </>
-                  )}
-                </div>
-                <div className="stock-history-kpi-sub">
-                  {history.hasReconciliationRequired
-                    ? `${errorIssues.length} critical balance or date mismatch(es) flagged.`
-                    : history.hasAdvisories
-                    ? 'No balance math errors; timing or metadata notes exist.'
-                    : 'Reconstructed monthly balances align cleanly with live stock.'}
-                </div>
-              </div>
-            </div>
-
-            {/* Contextual Alerts */}
-            {(errorIssues.length > 0 ||
-              advisoryIssues.length > 0 ||
-              history.zeroMovementInitialOrigin ||
-              selectedFY < '2026-27' ||
-              history.hasCurrentMonthMismatch) && (
-              <div className="stock-history-alerts">
-                {errorIssues.length > 0 && (
-                  <Alert variant="danger">
-                    <strong>Requires Reconciliation:</strong> Unexplained balance or transaction date anomalies were detected for this item at {selectedStation?.code}. Historical values are preserved without clamping.
-                    <ul className="stock-history-alert-list">
-                      {errorIssues.map((issue) => (
-                        <li key={issue.code}>
-                          <strong>{issue.title}:</strong> {issue.detail}
-                        </li>
-                      ))}
-                    </ul>
-                  </Alert>
-                )}
-
-                {history.hasCurrentMonthMismatch && (
-                  <Alert variant="warning">
-                    <strong>Live Stock vs Calculated Today Notice:</strong> Live <code>current_stock</code> ({formatHistoryQuantity(history.liveCurrentStock, unit)}) differs from stock calculated up to today ({formatHistoryQuantity(history.calculatedAsOfToday, unit)}) because future-dated record(s) exist after {formatDate(history.todayIST)}.
-                  </Alert>
-                )}
-
-                {advisoryIssues.length > 0 && (
-                  <Alert variant="warning">
-                    <strong>Audit Notes:</strong>
-                    <ul className="stock-history-alert-list">
-                      {advisoryIssues.map((issue) => (
-                        <li key={issue.code}>
-                          <strong>{issue.title}:</strong> {issue.detail}
-                        </li>
-                      ))}
-                    </ul>
-                  </Alert>
-                )}
-
-                {history.zeroMovementInitialOrigin && (
-                  <Alert variant="info">
-                    <strong>Initial Stock Setup Origin:</strong> Current live stock is{' '}
-                    <strong>{formatHistoryQuantity(history.liveCurrentStock, unit)}</strong> with{' '}
-                    <strong>0 receipt, transfer, or consumption logs</strong> recorded since portal launch (01-07-2026). Last inventory timestamp: <strong>{history.lastUpdatedIST}</strong>. This indicates the balance came directly from initial station stock onboarding rather than a logged receipt entry.
-                  </Alert>
-                )}
-
-                {selectedFY < '2026-27' && history.fySummary.transactionCount === 0 && (
-                  <Alert variant="info">
-                    <strong>Pre-Portal Financial Year (FY {selectedFY}):</strong> Portal inventory tracking started on <strong>01-07-2026</strong>. Pre-portal months with no records are shown as <em>Pre-Portal</em> rather than inventing historical balances.
-                  </Alert>
-                )}
-              </div>
-            )}
+            {/* One line; opens to the full text */}
+            <details className={`item-notes ${errorIssues.length ? 'is-error' : notes.length ? 'is-note' : ''}`}>
+              <summary>
+                {errorIssues.length ? <ShieldAlert size={16} /> : notes.length ? <AlertTriangle size={16} /> : <CheckCircle2 size={16} />}
+                <span>
+                  {errorIssues.length
+                    ? `Needs checking: ${errorIssues.map((issue) => issue.title).join(', ')}`
+                    : notes.length ? `${notes.length} ${notes.length === 1 ? 'note' : 'notes'} about these entries` : 'No problems found in these entries'}
+                </span>
+                <ChevronDown size={15} className="item-notes-arrow" />
+              </summary>
+              <ul>
+                {notes.map((note) => <li key={note.code}><strong>{note.title}:</strong> {note.detail}</li>)}
+                <li>Monthly balances are worked out backwards from the stock now: closing = opening + received + transfer in − transfer out − consumed.</li>
+              </ul>
+            </details>
 
             {/* 12-Month Stock Movement Ledger Table */}
             <Card>
@@ -535,8 +379,8 @@ export default function ItemStockHistory() {
                 icon={<History size={18} />}
                 title={
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                    <span>Monthly Stock Movement Ledger — FY {selectedFY}</span>
-                    <Badge variant="neutral">{history.fySummary.transactionCount} record(s)</Badge>
+                    <span>Month by month, FY {selectedFY}</span>
+                    <Badge variant="neutral">{fy.transactionCount} {fy.transactionCount === 1 ? 'entry' : 'entries'}</Badge>
                   </span>
                 }
                 actions={
@@ -548,7 +392,7 @@ export default function ItemStockHistory() {
                       disabled={expandableMonthKeys.length === 0}
                     >
                       <ChevronsUpDown size={14} />
-                      Expand All ({expandableMonthKeys.length})
+                      Open all
                     </button>
                     <button
                       type="button"
@@ -557,27 +401,30 @@ export default function ItemStockHistory() {
                       disabled={expandedMonths.size === 0}
                     >
                       <ChevronsDownUp size={14} />
-                      Collapse All
+                      Close all
                     </button>
                   </div>
                 }
               />
-              <CardBody>
+              <div>
                 <div className="stock-history-table-wrap">
                   <table className="stock-history-table">
                     <thead>
                       <tr>
                         <th>Month</th>
-                        <th className="is-num">Opening Stock</th>
+                        <th className="is-num">Opening</th>
                         <th className="is-num">Received</th>
                         <th className="is-num">Transfer In</th>
                         <th className="is-num">Transfer Out</th>
                         <th className="is-num">Consumed</th>
-                        <th className="is-num">Closing Stock</th>
+                        <th className="is-num">Closing</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {history.months.map((m) => {
+                      {visibleMonths.length === 0 && (
+                        <tr><td colSpan={7} style={{ textAlign: 'center' }}>No entries in this financial year. The portal started on 01-07-2026.</td></tr>
+                      )}
+                      {visibleMonths.map((m) => {
                         const isExpandable = m.transactionCount > 0 || m.corrections.length > 0;
                         const isExpanded = expandedMonths.has(m.monthKey);
                         const rowClasses = [
@@ -609,20 +456,20 @@ export default function ItemStockHistory() {
 
                                   <span className="stock-history-month-name">{m.label}</span>
 
-                                  {m.isCurrentMonth && <Badge variant="primary">Current MTD</Badge>}
+                                  {m.isCurrentMonth && <Badge variant="primary">This month</Badge>}
                                   {m.isPrePortal && <Badge variant="neutral">Pre-Portal</Badge>}
                                   {m.isFuture && <Badge variant="neutral">Future</Badge>}
                                   {m.isJulyBaselineMonth && (
-                                    <Badge variant="info">Initial Baseline</Badge>
+                                    <Badge variant="info">Portal started</Badge>
                                   )}
                                   {m.requiresReconciliation && (
-                                    <Badge variant="danger">Requires Reconciliation</Badge>
+                                    <Badge variant="danger">Needs checking</Badge>
                                   )}
                                   {m.backdatedCount > 0 && (
-                                    <Badge variant="warning">{m.backdatedCount} Backdated</Badge>
+                                    <Badge variant="warning">{m.backdatedCount} entered later</Badge>
                                   )}
                                   {m.corrections.length > 0 && (
-                                    <Badge variant="info">{m.corrections.length} OSC</Badge>
+                                    <Badge variant="info">Opening corrected</Badge>
                                   )}
                                   {m.transactionCount > 0 && (
                                     <span className="stock-history-tx-count">
@@ -713,12 +560,11 @@ export default function ItemStockHistory() {
                                       <table className="stock-history-subtable">
                                         <thead>
                                           <tr>
-                                            <th>Tx Date</th>
-                                            <th>Created Date (IST)</th>
+                                            <th>Date</th>
                                             <th>Type</th>
                                             <th className="is-num">Quantity</th>
-                                            <th>Source / Destination / Shift / Invoice</th>
-                                            <th>Remarks &amp; Flags</th>
+                                            <th>From / To / Shift / Invoice</th>
+                                            <th>Remarks</th>
                                           </tr>
                                         </thead>
                                         <tbody>
@@ -737,11 +583,12 @@ export default function ItemStockHistory() {
 
                                             return (
                                               <tr key={tx.id} className={rowClass}>
-                                                <td style={{ whiteSpace: 'nowrap', fontWeight: 600 }}>
+                                                <td style={{ whiteSpace: 'nowrap', fontWeight: 600 }} title={`Entered on ${tx.createdISTFormatted}`}>
                                                   {formatDate(tx.txDate)}
-                                                </td>
-                                                <td style={{ whiteSpace: 'nowrap', color: 'var(--color-gray-600, #475569)' }}>
-                                                  {tx.createdISTFormatted}
+                                                  {/* Shown only when it was entered on another day */}
+                                                  {tx.createdISTDate && tx.createdISTDate !== tx.txDate && (
+                                                    <div className="stock-history-entered">Entered {tx.createdISTFormatted}</div>
+                                                  )}
                                                 </td>
                                                 <td style={{ whiteSpace: 'nowrap' }}>
                                                   <Badge variant={tx.badgeVariant}>{tx.typeLabel}</Badge>
@@ -811,7 +658,7 @@ export default function ItemStockHistory() {
                     </tbody>
                     <tfoot>
                       <tr>
-                        <td>FY {selectedFY} Totals ({history.fySummary.activeMonthCount} active month(s))</td>
+                        <td>Total</td>
                         <td className="is-num">
                           {history.fySummary.openingStock !== null
                             ? formatHistoryQuantity(history.fySummary.openingStock, unit)
@@ -838,103 +685,8 @@ export default function ItemStockHistory() {
                     </tfoot>
                   </table>
                 </div>
-
-                <div className="stock-history-formula-note">
-                  <strong>Methodology &amp; Audit Note:</strong> Monthly balances are reconstructed backwards from live{' '}
-                  <code>station_inventory.current_stock</code> using:{' '}
-                  <code>Closing(month) = Current Stock − Subsequent Inflows + Subsequent Outflows</code> and{' '}
-                  <code>Opening(month) = Closing(month) − Monthly Inflows + Monthly Outflows</code>. Opening stock corrections stored in{' '}
-                  <code>opening_stock_corrections</code> are already embedded in live <code>current_stock</code> and are never double-counted. Click any month with entries to inspect individual transaction records.
-                </div>
-              </CardBody>
+              </div>
             </Card>
-
-            {/* Auxiliary Context: Asset Lifecycle & Opening Stock Corrections */}
-            <div className="stock-history-aux-grid">
-              {history.assetLifecycle.hasActivity && (
-                <Card>
-                  <CardHeader
-                    icon={<Layers size={18} />}
-                    title="Asset Lifecycle Snapshot (Read-Only)"
-                  />
-                  <CardBody>
-                    <div className="stock-history-lifecycle-row">
-                      <div className="stock-history-lifecycle-cell">
-                        <div className="stock-history-lifecycle-cell-label">In Use</div>
-                        <div className="stock-history-lifecycle-cell-val">
-                          {formatHistoryQuantity(history.assetLifecycle.quantityInUse, unit, { showUnit: false })}
-                        </div>
-                      </div>
-                      <div className="stock-history-lifecycle-cell">
-                        <div className="stock-history-lifecycle-cell-label">Damaged</div>
-                        <div className="stock-history-lifecycle-cell-val">
-                          {formatHistoryQuantity(history.assetLifecycle.quantityDamaged, unit, { showUnit: false })}
-                        </div>
-                      </div>
-                      <div className="stock-history-lifecycle-cell">
-                        <div className="stock-history-lifecycle-cell-label">Disposed</div>
-                        <div className="stock-history-lifecycle-cell-val">
-                          {formatHistoryQuantity(history.assetLifecycle.quantityDisposed, unit, { showUnit: false })}
-                        </div>
-                      </div>
-                      <div className="stock-history-lifecycle-cell">
-                        <div className="stock-history-lifecycle-cell-label">Scrapped</div>
-                        <div className="stock-history-lifecycle-cell-val">
-                          {formatHistoryQuantity(history.assetLifecycle.quantityScrapped, unit, { showUnit: false })}
-                        </div>
-                      </div>
-                    </div>
-                    <p style={{ margin: '0.65rem 0 0', fontSize: '0.78rem', color: 'var(--color-gray-500, #64748b)' }}>
-                      Unit: {displayUnit}. Tracks station-level deployed/damaged/disposed consumable states alongside Store Stock ({formatHistoryQuantity(history.liveCurrentStock, unit)}).
-                    </p>
-                  </CardBody>
-                </Card>
-              )}
-
-              <Card>
-                <CardHeader
-                  icon={<History size={18} />}
-                  title={
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
-                      <span>Opening Stock Corrections Audit</span>
-                      <Badge variant={history.corrections.length > 0 ? 'info' : 'neutral'}>
-                        {history.corrections.length}
-                      </Badge>
-                    </span>
-                  }
-                />
-                <CardBody>
-                  {history.corrections.length === 0 ? (
-                    <p style={{ margin: 0, fontSize: '0.83rem', color: 'var(--color-gray-600, #475569)' }}>
-                      No direct corrections in <code>opening_stock_corrections</code> were recorded for this item at {selectedStation?.code}.
-                    </p>
-                  ) : (
-                    <div className="stock-history-corrections-list">
-                      {history.corrections.map((corr) => (
-                        <div key={corr.id} className="stock-history-correction-item">
-                          <div className="stock-history-correction-head">
-                            <span>
-                              {formatHistoryQuantity(corr.oldOpeningStock, unit)} →{' '}
-                              {formatHistoryQuantity(corr.newOpeningStock, unit)} (
-                              {formatHistoryQuantity(corr.delta, unit, { signed: true })})
-                            </span>
-                            {corr.isPostJuly && (
-                              <Badge variant="warning">Post-July Adjustment</Badge>
-                            )}
-                          </div>
-                          <div className="stock-history-correction-meta">
-                            Applied: <strong>{corr.appliedAtFormatted} (IST)</strong>
-                          </div>
-                          <div className="stock-history-correction-meta">
-                            Reason: {corr.reason}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </CardBody>
-              </Card>
-            </div>
           </>
         )}
       </div>

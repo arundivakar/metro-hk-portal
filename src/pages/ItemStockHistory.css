@@ -1,15 +1,6 @@
 .stock-history-page {
   display: flex;
   flex-direction: column;
-  gap: 1.25rem;
-}
-
-/* Header Toolbar */
-.stock-history-topbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
   gap: 0.75rem;
 }
 
@@ -34,22 +25,6 @@
   color: var(--color-primary-700, #0f766e);
 }
 
-.stock-history-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.75rem;
-}
-
-.stock-history-fy-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  font-size: 0.875rem;
-  font-weight: 500;
-  color: var(--color-gray-600, #475569);
-}
-
 .stock-history-fy-select {
   padding: 0.45rem 0.75rem;
   border-radius: 0.5rem;
@@ -64,178 +39,6 @@
 .stock-history-fy-select:focus {
   outline: 2px solid var(--color-primary-500, #14b8a6);
   outline-offset: 1px;
-}
-
-/* Item & Station Context Banner */
-.stock-history-banner {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 1rem 1.25rem;
-  border-radius: 0.75rem;
-  border: 1px solid var(--color-primary-200, #99f6e4);
-  background: linear-gradient(
-    135deg,
-    rgba(15, 118, 110, 0.06) 0%,
-    rgba(20, 184, 166, 0.02) 100%
-  );
-}
-
-.stock-history-item-title-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-  margin-bottom: 0.5rem;
-}
-
-.stock-history-item-name {
-  margin: 0;
-  font-size: 1.2rem;
-  font-weight: 700;
-  color: var(--color-gray-900, #0f172a);
-}
-
-.stock-history-meta-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 1.25rem;
-  font-size: 0.8125rem;
-  color: var(--color-gray-600, #475569);
-}
-
-.stock-history-meta-item strong {
-  color: var(--color-gray-800, #1e293b);
-  font-weight: 600;
-}
-
-.stock-history-station-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  padding: 0.4rem 0.75rem;
-  border-radius: 999px;
-  background: var(--color-primary-700, #0f766e);
-  color: #ffffff;
-  font-size: 0.8125rem;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-/* KPI Summary Cards */
-.stock-history-kpi-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-  gap: 0.875rem;
-}
-
-.stock-history-kpi-card {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-  padding: 0.95rem 1.1rem;
-  border-radius: 0.75rem;
-  border: 1px solid var(--color-gray-200, #e2e8f0);
-  background: var(--color-surface, #ffffff);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
-}
-
-.stock-history-kpi-card--live {
-  border-color: var(--color-primary-300, #5eead4);
-  background: rgba(20, 184, 166, 0.05);
-}
-
-.stock-history-kpi-card--danger {
-  border-color: var(--color-danger-300, #fca5a5);
-  background: rgba(239, 68, 68, 0.06);
-}
-
-.stock-history-kpi-card--warning {
-  border-color: var(--color-warning-300, #fcd34d);
-  background: rgba(245, 158, 11, 0.06);
-}
-
-.stock-history-kpi-label {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.35rem;
-  font-size: 0.75rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-  color: var(--color-gray-500, #64748b);
-}
-
-.stock-history-kpi-value {
-  font-size: 1.35rem;
-  font-weight: 700;
-  color: var(--color-gray-900, #0f172a);
-  font-variant-numeric: tabular-nums;
-}
-
-.stock-history-kpi-value--negative {
-  color: var(--color-danger-700, #b91c1c);
-}
-
-.stock-history-kpi-sub {
-  font-size: 0.75rem;
-  line-height: 1.4;
-  color: var(--color-gray-600, #475569);
-}
-
-/* Alerts Stack */
-.stock-history-alerts {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-}
-
-.stock-history-alert-list {
-  margin: 0.35rem 0 0;
-  padding-left: 1.15rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  font-size: 0.83rem;
-}
-
-/* Auxiliary Panels (Asset Lifecycle & Opening Stock Corrections) */
-.stock-history-aux-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-  gap: 1rem;
-}
-
-.stock-history-lifecycle-row {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0.5rem;
-}
-
-.stock-history-lifecycle-cell {
-  padding: 0.65rem 0.5rem;
-  border-radius: 0.5rem;
-  border: 1px solid var(--color-gray-200, #e2e8f0);
-  background: var(--color-gray-50, #f8fafc);
-  text-align: center;
-}
-
-.stock-history-lifecycle-cell-label {
-  font-size: 0.7rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  color: var(--color-gray-500, #64748b);
-  margin-bottom: 0.2rem;
-}
-
-.stock-history-lifecycle-cell-val {
-  font-size: 0.95rem;
-  font-weight: 700;
-  color: var(--color-gray-900, #0f172a);
-  font-variant-numeric: tabular-nums;
 }
 
 .stock-history-corrections-list {
@@ -306,8 +109,6 @@
 .stock-history-table-wrap {
   width: 100%;
   overflow-x: auto;
-  border: 1px solid var(--color-gray-200, #e2e8f0);
-  border-radius: 0.5rem;
 }
 
 .stock-history-table {
@@ -318,7 +119,7 @@
 }
 
 .stock-history-table th {
-  padding: 0.7rem 0.75rem;
+  padding: 0.4rem 0.75rem;
   text-align: left;
   font-size: 0.74rem;
   font-weight: 700;
@@ -337,7 +138,7 @@
 }
 
 .stock-history-table td {
-  padding: 0.7rem 0.75rem;
+  padding: 0.4rem 0.75rem;
   border-bottom: 1px solid var(--color-gray-200, #e2e8f0);
   color: var(--color-gray-800, #1e293b);
   vertical-align: middle;
@@ -435,7 +236,7 @@
 }
 
 .stock-history-table tfoot td {
-  padding: 0.75rem;
+  padding: 0.5rem 0.75rem;
   font-weight: 700;
   background: var(--color-gray-50, #f8fafc);
   border-top: 2px solid var(--color-gray-200, #e2e8f0);
@@ -451,7 +252,7 @@
 }
 
 .stock-history-detail-panel {
-  padding: 0.75rem 1rem 0.9rem 2.4rem;
+  padding: 0.5rem 0.75rem 0.6rem 2.4rem;
 }
 
 .stock-history-detail-header {
@@ -476,7 +277,7 @@
 }
 
 .stock-history-subtable th {
-  padding: 0.5rem 0.65rem;
+  padding: 0.3rem 0.65rem;
   background: var(--color-gray-100, #f1f5f9);
   font-size: 0.7rem;
   font-weight: 700;
@@ -486,7 +287,7 @@
 }
 
 .stock-history-subtable td {
-  padding: 0.5rem 0.65rem;
+  padding: 0.3rem 0.65rem;
   border-bottom: 1px solid var(--color-gray-100, #f1f5f9);
   vertical-align: top;
 }
@@ -515,23 +316,33 @@
   word-break: break-word;
 }
 
-.stock-history-formula-note {
-  margin-top: 0.75rem;
-  padding: 0.65rem 0.85rem;
-  border-radius: 0.5rem;
-  background: var(--color-gray-50, #f8fafc);
-  border: 1px dashed var(--color-gray-300, #cbd5e1);
-  font-size: 0.78rem;
-  line-height: 1.45;
-  color: var(--color-gray-600, #475569);
-}
+.stock-history-entered { font-size: 0.72rem; font-weight: 400; color: var(--color-gray-600, #475569); }
+
+/* All figures of the item in one strip */
+.item-figures { display: flex; flex-wrap: wrap; border: 1px solid var(--color-gray-200); border-radius: var(--radius-lg); background: var(--color-white); overflow: hidden; }
+.item-figure { flex: 1 1 100px; padding: 0.5rem 0.85rem; }
+.item-figure span { display: block; font-size: 0.72rem; color: var(--color-gray-600); white-space: nowrap; }
+.item-figure strong { font-size: 0.98rem; color: var(--color-gray-900); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.item-figure.is-main { background: var(--color-primary-50); }
+.item-figure.is-main strong { color: var(--color-primary-700); }
+.item-figure.is-negative strong { color: var(--color-danger-700); }
+.item-figures-assets { display: flex; flex: 1 1 360px; border-left: 2px solid var(--color-gray-200); }
+.item-figures-assets .item-figure { flex-basis: 70px; }
+
+/* Notes, closed to one line */
+.item-notes { border: 1px solid var(--color-gray-200); border-radius: var(--radius-md); background: var(--color-white); font-size: 0.82rem; color: var(--color-gray-700); }
+.item-notes summary { display: flex; align-items: center; gap: 0.5rem; padding: 0.4rem 0.85rem; cursor: pointer; list-style: none; font-weight: 600; }
+.item-notes summary::-webkit-details-marker { display: none; }
+.item-notes summary > svg { flex-shrink: 0; color: var(--color-success-600); }
+.item-notes.is-note summary > svg { color: var(--color-warning-600); }
+.item-notes.is-error { border-color: var(--color-danger-500); }
+.item-notes.is-error summary, .item-notes.is-error summary > svg { color: var(--color-danger-700); }
+.item-notes summary > .item-notes-arrow { margin-left: auto; color: var(--color-gray-500); }
+.item-notes[open] .item-notes-arrow { transform: rotate(180deg); }
+.item-notes ul { display: grid; gap: 0.3rem; padding: 0 0.85rem 0.6rem 2.2rem; list-style: disc; }
 
 /* Responsive */
 @media (max-width: 768px) {
-  .stock-history-lifecycle-row {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .stock-history-detail-panel {
     padding: 0.65rem;
   }

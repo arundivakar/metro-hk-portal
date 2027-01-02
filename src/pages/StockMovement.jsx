@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { toDisplayValue, getDisplayUnit, quantityProblem, editedToBase } from '../utils/units';
 import SearchableSelect from '../components/ui/SearchableSelect';
 import { TrendingDown, Calendar, FileText, Calculator, History, Pencil, Trash2, Plus, Package } from 'lucide-react';
@@ -33,7 +34,8 @@ export default function StockMovement() {
   // Month Selection
   const today = new Date();
   const currentMonthStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
-  const [selectedMonth, setSelectedMonth] = useState(currentMonthStr);
+  const returnedTo = useLocation().state; // set when coming back from an item's details
+  const [selectedMonth, setSelectedMonth] = useState(returnedTo?.month ?? currentMonthStr);
 
   // Modals
   const [showConsumptionForm, setShowConsumptionForm] = useState(false);
@@ -41,7 +43,7 @@ export default function StockMovement() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   
-  const [activeTab, setActiveTab] = useState('aggregate'); // 'aggregate' or 'history'
+  const [activeTab, setActiveTab] = useState(returnedTo?.tab ?? 'aggregate'); // 'aggregate' or 'history'
 
   // Editing state for history logs
   const [editingLog, setEditingLog] = useState(null);
@@ -478,9 +480,14 @@ export default function StockMovement() {
     }
   };
 
+  // A station opens the same item details here as from its Inventory page
+  const itemName = (id, name) => (role === ROLES.SC && id
+    ? <Link className="item-link" to={`/inventory/stock-history/${id}`} state={{ from: 'consumption', month: selectedMonth, tab: activeTab }} title="Open the item's stock and consumption details">{name}</Link>
+    : <strong>{name}</strong>);
+
   const columns = [
     { key: 'sl_no', label: 'Sl.No', width: 60, render: (v) => <span style={{ color: 'var(--color-gray-500)' }}>{v}</span> },
-    { key: 'item_name', label: 'Item Name', sortable: true, render: (v) => <strong>{v}</strong> },
+    { key: 'item_name', label: 'Item Name', sortable: true, render: (v, row) => itemName(row.id, v) },
     { key: 'brand', label: 'Brand' },
     { key: 'supplier', label: 'Supplier' },
     { key: 'tender_year', label: 'Tender Year', width: 100, render: (v) => <span style={{ whiteSpace: 'nowrap' }}>{v}</span> },
@@ -509,7 +516,7 @@ export default function StockMovement() {
     { key: 'item', label: 'Item', render: (_, r) => {
       const item = items.find(i => i.id === r.item_id);
       return item
-        ? <div className="cell-main" style={{ minWidth: 190 }}><strong>{item.name}</strong><span>{brandAndTender(item.rate_master)}</span></div>
+        ? <div className="cell-main" style={{ minWidth: 190 }}>{itemName(item.id, item.name)}<span>{brandAndTender(item.rate_master)}</span></div>
         : 'Unknown Item';
     } },
     { key: 'quantity', label: 'Qty', render: (_, r) => {
