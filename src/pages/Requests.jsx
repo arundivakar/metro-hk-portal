@@ -151,6 +151,10 @@ export default function Requests() {
       setError('Item and quantity are required.');
       return;
     }
+    if (selectedItem?.category !== 'Consumable') {
+      setError('Only Consumable items can be submitted under Consumable Requests.');
+      return;
+    }
     if (isOverStock) {
       setError(`Only ${formatStock(selectedItemStock, selectedItem?.unit)} in stock at this station.`);
       return;
@@ -325,6 +329,7 @@ export default function Requests() {
               <option value="">— Select item —</option>
               {items
                 .filter(i => {
+                  if (i.category !== 'Consumable') return false;
                   const invRecord = inventory.find(inv => inv.item_id === i.id);
                   return invRecord && Number(invRecord.current_stock) > 0;
                 })

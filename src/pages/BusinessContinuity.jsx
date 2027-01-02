@@ -1,8 +1,6 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import {
-  ShieldCheck, Download, Database, Clock, FileSpreadsheet,
-  Archive, CheckCircle2, AlertTriangle, Loader2, Info,
-  ChevronDown, ChevronUp, Server, FileText, RefreshCw,
+  Download, Database, FileSpreadsheet, Archive, Loader2, ChevronDown, ChevronUp, Server,
 } from 'lucide-react';
 import MonthPicker from '../components/ui/MonthPicker';
 import Layout from '../components/layout/Layout';
@@ -11,9 +9,8 @@ import { KpiCard } from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import Alert from '../components/ui/Alert';
 import { useAuthStore } from '../store/authStore';
-import { useStationStore } from '../store/stationStore';
 import { supabase } from '../lib/supabase';
-import { ROLES, ALS_GROUPS, STATION_ORDER } from '../lib/constants';
+import { ROLES, STATION_ORDER } from '../lib/constants';
 import toast from 'react-hot-toast';
 import {
   getMonthDateRange,
@@ -30,9 +27,16 @@ import {
   fetchVerificationsData,
   generateAndDownloadXlsx,
   generateAndDownloadMigrationZip,
+  FIRST_MONTH,
+  monthsUntil,
+  fetchBookData,
+  buildMonthlyBook,
+  buildAllMonthsZip,
   logExport,
 } from '../lib/businessContinuityExporter';
-import { formatDate } from '../utils/dateHelpers';
+import { downloadBlob } from '../lib/xlsxWriter';
+import { showLoadError, throwIfFailed } from '../lib/loadError';
+import { formatDate, localDate } from '../utils/dateHelpers';
 
 // ─── Portal version from package.json meta ────────────────────────────────────
 const PORTAL_VERSION = '1.0.0';
@@ -83,6 +87,7 @@ function StatusDashboard({ onRefresh }) {
         supabase.from('station_inventory').select('id', { count: 'exact', head: true }),
       ]);
 
+      throwIfFailed(lastExportRes, lastBackupRes, countRes);
       setStats({
         lastExport: lastExportRes.data?.[0] || null,
         lastBackup: lastBackupRes.data?.[0] || null,
@@ -90,6 +95,7 @@ function StatusDashboard({ onRefresh }) {
       });
     } catch (err) {
       console.error('Stats load error:', err);
+      showLoadError();
     } finally {
       setLoading(false);
     }
@@ -97,9 +103,17 @@ function StatusDashboard({ onRefresh }) {
 
   useEffect(() => { load(); }, [load, onRefresh]);
 
-  const fmt = (isoStr) => isoStr ? `${formatDate(isoStr)} ${new Date(isoStr).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'Never';
+const lastSaved = [stats?.lastExport, stats?.lastBackup].filter(Boolean).map((row) => row.created_at).sort().pop();
+  const daysSince = lastSaved ? Math.floor((new Date() - new Date(lastSaved)) / 86400000) : null;
 
   return (
+    <>
+    {stats && (daysSince === null || daysSince >= 7) && (
+      <Alert variant="warning" style={{ marginBottom: 'var(--space-4)' }}>
+        <strong>{daysSince === null ? 'Nothing has been downloaded yet.' : `The last download was ${daysSince} days ago.`}</strong>{' '}
+        If the portal stops working, only the files you have already saved are available. Download the sheets every week and keep them in Google Drive.
+      </Alert>
+    )}
     <div className="kpi-grid" style={{ marginBottom: 'var(--space-6)' }}>
       <KpiCard
         label="Last Sheets Export"
@@ -130,13 +144,13 @@ function StatusDashboard({ onRefresh }) {
         change="station_inventory rows"
       />
     </div>
+    </>
   );
 }
 
 // ─── Main Page ────────────────────────────────────────────────────────────────
 export default function BusinessContinuity() {
   const { role, profile } = useAuthStore();
-  const { alsGroupFilter } = useStationStore();
 
   // Guard: ALS only
   if (role !== ROLES.ALS) {
@@ -147,10 +161,82 @@ export default function BusinessContinuity() {
     );
   }
 
-  return <BusinessContinuityContent profile={profile} alsGroupFilter={alsGroupFilter} />;
+  return <BusinessContinuityContent profile={profile} />;
 }
 
-function BusinessContinuityContent({ profile, alsGroupFilter }) {
+// ─── Monthly sheets, in the layout of the old Google Sheets ──────────────────
+const BOOKS = [
+  { kind: 'consumption', name: 'KDS Chemical Consumption', text: 'Bill, day-wise and station-wise consumption, rates, and a day sheet for each station' },
+  { kind: 'stock', name: 'HK Stock Details', text: 'Stock received, stock details, requests, damaged items, verification, and a checklist for each station' },
+];
+
+function MonthlySheets({ profile, currentMonth, onDone }) {
+  const [month, setMonth] = useState(currentMonth);
+  const [busy, setBusy] = useState(''); // what is being prepared
+  const [progress, setProgress] = useState('');
+  const isOutside = month < FIRST_MONTH || month > currentMonth;
+
+  const download = async (kind) => {
+    setBusy(kind);
+    setProgress('Loading entries…');
+    try {
+      const today = localDate();
+      const isAll = kind === 'all';
+      const data = await fetchBookData(supabase, isAll ? FIRST_MONTH : month);
+      setProgress('Preparing the file…');
+      const { name, blob } = isAll
+        ? { name: `Metro HK Sheets all months ${today}.zip`, blob: await buildAllMonthsZip(data, monthsUntil(currentMonth), today, (m) => setProgress(`Preparing ${m}…`)) }
+        : await buildMonthlyBook(data, month, kind, today);
+      downloadBlob(blob, name);
+      await logExport(supabase, {
+        exportType: 'sheets_recovery', stationScope: 'ALL', monthScope: isAll ? 'ALL MONTHS' : month,
+        recordCount: data.received.length + data.consumed.length, fileSizeKb: Math.round(blob.size / 1024), userId: profile?.id,
+      });
+      toast.success(`Downloaded ${name}`);
+      onDone();
+    } catch (err) {
+      console.error('Monthly sheets error:', err);
+      toast.error(`Nothing was downloaded. ${err.message}`, { duration: 8000 });
+    } finally {
+      setBusy('');
+      setProgress('');
+    }
+  };
+
+  return (
+    <Card style={{ marginBottom: 'var(--space-6)', borderTop: '4px solid var(--color-primary-500)' }}>
+      <CardHeader title="Monthly Sheets" icon={<FileSpreadsheet size={18} />}>
+        <MonthPicker value={month} onChange={setMonth} label="Month of the sheets" />
+      </CardHeader>
+      <CardBody style={{ padding: 'var(--space-5)' }}>
+        {isOutside && (
+          <Alert variant="warning" style={{ marginBottom: 'var(--space-4)' }}>
+            {month > currentMonth ? 'This month has not started yet.' : 'The portal has complete entries only from July 2026.'} Choose another month.
+          </Alert>
+        )}
+        <div className="sheet-books">
+          {BOOKS.map(({ kind, name, text }) => (
+            <div className="sheet-book" key={kind}>
+              <div><strong>{name}</strong><p>{text}</p></div>
+              <Button variant="primary" leftIcon={<Download size={16} />} isLoading={busy === kind} disabled={Boolean(busy) || isOutside} onClick={() => download(kind)}>
+                Download Excel
+              </Button>
+            </div>
+          ))}
+          <div className="sheet-book">
+            <div><strong>All months</strong><p>Both files for every month from July 2026, in one ZIP. Best for a weekly copy in Google Drive</p></div>
+            <Button variant="outline" leftIcon={<Archive size={16} />} isLoading={busy === 'all'} disabled={Boolean(busy)} onClick={() => download('all')}>
+              Download ZIP
+            </Button>
+          </div>
+        </div>
+        {progress && <p role="status" style={{ marginTop: 'var(--space-3)', color: 'var(--color-primary-700)', fontSize: 'var(--font-size-sm)' }}>{progress}</p>}
+      </CardBody>
+    </Card>
+  );
+}
+
+function BusinessContinuityContent({ profile }) {
   const [refreshTick, setRefreshTick] = useState(0);
   const [allStations, setAllStations] = useState([]);
 
@@ -181,14 +267,11 @@ function BusinessContinuityContent({ profile, alsGroupFilter }) {
     fetchStationList(supabase).then(setAllStations).catch(console.error);
   }, []);
 
-  // Derive target station IDs based on scope + ALS group filter
+  // null means every station. The group chosen in the top bar is not used, so an export is never partial unnoticed.
   const getTargetStationIds = useCallback(() => {
-    let filtered = allStations;
-    const groupCodes = ALS_GROUPS[alsGroupFilter];
-    if (groupCodes) filtered = filtered.filter(s => groupCodes.includes(s.code));
-    if (stationScope !== 'ALL') filtered = filtered.filter(s => s.code === stationScope);
-    return filtered.length > 0 ? filtered.map(s => s.id) : null;
-  }, [allStations, alsGroupFilter, stationScope]);
+    if (stationScope === 'ALL') return null;
+    return allStations.filter(s => s.code === stationScope).map(s => s.id);
+  }, [allStations, stationScope]);
 
   // Toggle a single sheet checkbox
   const toggleSheet = (key) => setSelectedSheets(prev => ({ ...prev, [key]: !prev[key] }));
@@ -222,26 +305,21 @@ function BusinessContinuityContent({ profile, alsGroupFilter }) {
       for (const sheet of enabledSheets) {
         setExportProgress(`Fetching: ${sheet.label}…`);
         let rows = [];
-        try {
-          if (sheet.key === 'opening_stock')  rows = await fetchOpeningStockData(supabase, stationIds, from, to);
-          if (sheet.key === 'stock_received') rows = await fetchStockReceivedData(supabase, stationIds, from, to);
-          if (sheet.key === 'consumption')    rows = await fetchConsumptionData(supabase, stationIds, from, to);
-          if (sheet.key === 'transfers')      rows = await fetchTransfersData(supabase, stationIds, from, to);
-          if (sheet.key === 'current_stock')  rows = await fetchCurrentStockData(supabase, stationIds);
-          if (sheet.key === 'monthly_bill')   rows = await fetchMonthlyBillData(supabase, stationIds, from, to);
-          if (sheet.key === 'requests')       rows = await fetchRequestsData(supabase, stationIds, from, to);
-          if (sheet.key === 'approvals')      rows = await fetchApprovalsData(supabase, stationIds, from, to);
-          if (sheet.key === 'verification')   rows = await fetchVerificationsData(supabase, stationIds, from, to);
-        } catch (err) {
-          console.warn(`Sheet "${sheet.label}" failed:`, err);
-          rows = [];
-        }
+        if (sheet.key === 'opening_stock')  rows = await fetchOpeningStockData(supabase, stationIds, from, to);
+        if (sheet.key === 'stock_received') rows = await fetchStockReceivedData(supabase, stationIds, from, to);
+        if (sheet.key === 'consumption')    rows = await fetchConsumptionData(supabase, stationIds, from, to);
+        if (sheet.key === 'transfers')      rows = await fetchTransfersData(supabase, stationIds, from, to);
+        if (sheet.key === 'current_stock')  rows = await fetchCurrentStockData(supabase, stationIds);
+        if (sheet.key === 'monthly_bill')   rows = await fetchMonthlyBillData(supabase, stationIds, from, to);
+        if (sheet.key === 'requests')       rows = await fetchRequestsData(supabase, stationIds, from, to);
+        if (sheet.key === 'approvals')      rows = await fetchApprovalsData(supabase, stationIds, from, to);
+        if (sheet.key === 'verification')   rows = await fetchVerificationsData(supabase, stationIds, from, to);
         sheetData[`${sheet.icon} ${sheet.label}`] = rows;
         totalRows += rows.length;
       }
 
       setExportProgress('Generating Excel file…');
-      generateAndDownloadXlsx(sheetData, fileName);
+      const fileSizeKb = await generateAndDownloadXlsx(sheetData, fileName);
 
       // Log the export
       await logExport(supabase, {
@@ -249,7 +327,7 @@ function BusinessContinuityContent({ profile, alsGroupFilter }) {
         stationScope: stationScope,
         monthScope:   timeMode === 'month' ? selectedMonth : `FY:${selectedFY}`,
         recordCount:  totalRows,
-        fileSizeKb:   0,
+        fileSizeKb,
         userId:       profile?.id,
       });
 
@@ -319,21 +397,22 @@ function BusinessContinuityContent({ profile, alsGroupFilter }) {
       <StatusDashboard onRefresh={refreshTick} />
 
       {/* ── Important Notice ─────────────────────────────────────────────── */}
+
+      <MonthlySheets profile={profile} currentMonth={currentMonthStr} onDone={() => setRefreshTick(n => n + 1)} />
+
       <Alert variant="info" style={{ marginBottom: 'var(--space-6)' }}>
-        <strong>Emergency Use:</strong> Use <em>Google Sheets Recovery Export</em> if the portal
-        becomes unavailable and operations must immediately resume on the legacy Google Sheets workflow.
-        Use <em>Portal Migration Backup</em> only for developer handover or system migration.
-        All exports are <strong>read-only</strong> and do not modify any production data.
+        <strong>Monthly Sheets</strong> have the same layout as the Google Sheets used before the portal, so work can continue from them.
+        The full backup is only for moving the portal to another system. Downloading never changes any data.
       </Alert>
 
       {/* ══════════════════════════════════════════════════════════════════════
-          SECTION A — Google Sheets Recovery Export
+          Plain lists
       ══════════════════════════════════════════════════════════════════════ */}
-      <Card style={{ marginBottom: 'var(--space-6)', borderTop: '4px solid var(--color-primary-500)' }}>
+      <Card style={{ marginBottom: 'var(--space-6)', borderTop: '4px solid var(--color-gray-300)' }}>
         <CardHeader
-          title="Section A — Google Sheets Recovery Export"
+          title="Plain Lists"
           icon={<FileSpreadsheet size={18} color="var(--color-primary-600)" />}
-          subtitle="Export operational data to Excel matching the Google Sheets workflow format"
+          subtitle="Every entry as a simple list, for one station or a whole financial year"
         />
         <CardBody style={{ padding: 'var(--space-5)' }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 'var(--space-4)', marginBottom: 'var(--space-5)' }}>
@@ -467,11 +546,11 @@ function BusinessContinuityContent({ profile, alsGroupFilter }) {
       </Card>
 
       {/* ══════════════════════════════════════════════════════════════════════
-          SECTION B — Portal Migration Backup
+          Full database backup
       ══════════════════════════════════════════════════════════════════════ */}
       <Card style={{ borderTop: '4px solid var(--color-warning-500)' }}>
         <CardHeader
-          title="Section B — Portal Migration Backup (Developer)"
+          title="Full Database Backup (Developer)"
           icon={<Archive size={18} color="var(--color-warning-600)" />}
           subtitle="Complete database snapshot as ZIP — for future portal migration or system rebuild"
         />

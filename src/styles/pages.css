@@ -448,3 +448,9 @@ a.stat-tile:hover .stat-arrow { color: var(--color-primary-600); }
   font-weight: bold;
 }
 .print-action-bar { margin-top: 20px; text-align: center; }
+
+/* ── Business Continuity: monthly sheets ── */
+.sheet-books { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--space-4); }
+.sheet-book { display: flex; flex-direction: column; justify-content: space-between; gap: var(--space-4); padding: var(--space-4); border: 1px solid var(--color-gray-200); border-radius: var(--radius-lg); }
+.sheet-book strong { color: var(--color-gray-900); }
+.sheet-book p { margin-top: 4px; font-size: var(--font-size-sm); color: var(--color-gray-600); }

@@ -11,12 +11,13 @@
  * Read-only — never modifies production data.
  */
 
-import * as XLSX from 'xlsx';
 import JSZip from 'jszip';
 import { fetchAll } from './supabase';
 import { toDisplayValue, getDisplayUnit, toBillingQty } from '../utils/units';
 import { formatDate } from '../utils/dateHelpers';
 import { STATION_ORDER } from './constants';
+import { buildXlsx, downloadBlob } from './xlsxWriter';
+import { billTotal, buildConsumptionBook, buildStockBook, monthShort, prepareMonth } from './monthlyBooks';
 
 // ─── Date-range helpers ───────────────────────────────────────────────────────
 
@@ -56,7 +57,7 @@ export async function fetchStationList(supabase) {
 export async function fetchOpeningStockData(supabase, stationIds, from, to) {
   let q = supabase
     .from('stock_received')
-    .select('id, quantity, received_date, stations(code, name), inventory_items(name, unit, rate_master(brand, supplier, tender_year, unit_rate))')
+    .select('id, quantity, received_date, stations!station_id(code, name), inventory_items(name, unit, rate_master(brand, supplier, tender_year, unit_rate))')
     .eq('supplier', 'Opening Stock Initialization')
     .order('received_date', { ascending: true });
 
@@ -85,18 +86,25 @@ export async function fetchOpeningStockData(supabase, stationIds, from, to) {
 
 // ─── Sheet 2: Stock Received ──────────────────────────────────────────────────
 
+/** Station id -> code, for the giving station of a transfer */
+async function fetchStationCodes(supabase) {
+  const { data, error } = await supabase.from('stations').select('id, code');
+  if (error) throw error;
+  return new Map(data.map(s => [s.id, s.code]));
+}
+
 export async function fetchStockReceivedData(supabase, stationIds, from, to) {
   let q = supabase
     .from('stock_received')
-    .select('id, quantity, received_date, invoice_number, supplier, stations(code, name), inventory_items(name, unit, rate_master(brand, supplier, tender_year, unit_rate, nos_per_kg)), users_profile(full_name)')
-    .neq('supplier', 'Opening Stock Initialization')
+    .select('id, quantity, received_date, invoice_number, supplier, source_station_id, stations!station_id(code, name), inventory_items(name, unit, rate_master(brand, supplier, tender_year, unit_rate, nos_per_kg)), users_profile(full_name)')
+    .or('supplier.neq.Opening Stock Initialization,supplier.is.null')
     .order('received_date', { ascending: false });
 
   if (stationIds && stationIds.length > 0) q = q.in('station_id', stationIds);
   if (from) q = q.gte('received_date', from);
   if (to)   q = q.lte('received_date', to);
 
-  const { data, error } = await fetchAll(q);
+  const [{ data, error }, codes] = await Promise.all([fetchAll(q), fetchStationCodes(supabase)]);
   if (error) throw error;
 
   return (data || []).map(r => {
@@ -111,7 +119,8 @@ export async function fetchStockReceivedData(supabase, stationIds, from, to) {
       'Station Name':    r.stations?.name || '—',
       'Item Name':       r.inventory_items?.name || '—',
       'Brand':           r.inventory_items?.rate_master?.brand || '—',
-      'Supplier':        r.supplier || r.inventory_items?.rate_master?.supplier || '—',
+      'Received From':   codes.get(r.source_station_id) || r.supplier || '—',
+      'Supplier':        r.inventory_items?.rate_master?.supplier || '—',
       'Tender Year':     r.inventory_items?.rate_master?.tender_year || '—',
       'Invoice No':      r.invoice_number || '—',
       'Quantity':        qty,
@@ -175,18 +184,18 @@ export async function fetchTransfersData(supabase, stationIds, from, to) {
   if (from) outQ = outQ.gte('consumption_date', from);
   if (to)   outQ = outQ.lte('consumption_date', to);
 
-  // Inbound side: stock_received with source_station_id set
+  // Inbound side: stock_received from a station or from the Depot
   let inQ = supabase
     .from('stock_received')
-    .select('id, quantity, received_date, remarks, supplier, stations(code, name), inventory_items(name, unit)')
-    .not('source_station_id', 'is', null)
+    .select('id, quantity, received_date, remarks, supplier, source_station_id, stations!station_id(code, name), inventory_items(name, unit)')
+    .or('source_station_id.not.is.null,supplier.eq.DEPOT')
     .order('received_date', { ascending: false });
 
   if (stationIds && stationIds.length > 0) inQ = inQ.in('station_id', stationIds);
   if (from) inQ = inQ.gte('received_date', from);
   if (to)   inQ = inQ.lte('received_date', to);
 
-  const [outRes, inRes] = await Promise.all([fetchAll(outQ), fetchAll(inQ)]);
+  const [outRes, inRes, codes] = await Promise.all([fetchAll(outQ), fetchAll(inQ), fetchStationCodes(supabase)]);
   if (outRes.error) throw outRes.error;
   if (inRes.error)  throw inRes.error;
 
@@ -199,6 +208,7 @@ export async function fetchTransfersData(supabase, stationIds, from, to) {
       const dbUnit = r.inventory_items?.unit || 'Nos';
       const isDepot = (r.remarks || '').startsWith('Depot Transfer Out');
       return {
+        sortDate:         r.consumption_date,
         'Date':           formatDate(r.consumption_date),
         'Transfer Type':  isDepot ? 'Depot Transfer (Out)' : 'Inter-Station Transfer (Out)',
         'Source Station': r.stations?.code || '—',
@@ -212,10 +222,12 @@ export async function fetchTransfersData(supabase, stationIds, from, to) {
 
   const inRows = (inRes.data || []).map(r => {
     const dbUnit = r.inventory_items?.unit || 'Nos';
+    const source = codes.get(r.source_station_id);
     return {
+      sortDate:         r.received_date,
       'Date':           formatDate(r.received_date),
-      'Transfer Type':  'Inter-Station Transfer (In)',
-      'Source Station': r.supplier || '—',
+      'Transfer Type':  source ? 'Inter-Station Transfer (In)' : 'Depot Transfer (In)',
+      'Source Station': source || 'DEPOT',
       'Destination':    r.stations?.code || '—',
       'Item Name':      r.inventory_items?.name || '—',
       'Quantity':       toDisplayValue(r.quantity, dbUnit),
@@ -224,7 +236,10 @@ export async function fetchTransfersData(supabase, stationIds, from, to) {
     };
   });
 
-  return [...outRows, ...inRows].sort((a, b) => (b['Date'] || '').localeCompare(a['Date'] || ''));
+  return [...outRows, ...inRows]
+    .sort((a, b) => b.sortDate.localeCompare(a.sortDate))
+    // eslint-disable-next-line no-unused-vars
+    .map(({ sortDate, ...row }) => row);
 }
 
 // ─── Sheet 5: Current Stock ───────────────────────────────────────────────────
@@ -402,26 +417,22 @@ export async function fetchRequestsData(supabase, stationIds, from, to) {
 export async function fetchApprovalsData(supabase, stationIds, from, to) {
   let q = supabase
     .from('request_approvals')
-    .select('id, action, comments, created_at, consumable_requests(id, quantity, estimated_cost, status, stations(code, name), inventory_items(name, unit)), users_profile(full_name, employee_id)')
-    .order('created_at', { ascending: false });
+    .select('id, action, comments, acted_at, consumable_requests(id, station_id, quantity, estimated_cost, status, stations(code, name), inventory_items(name, unit)), users_profile(full_name, employee_id)')
+    .order('acted_at', { ascending: false });
 
-  if (from) q = q.gte('created_at', from);
-  if (to)   q = q.lte('created_at', to + 'T23:59:59');
+  if (from) q = q.gte('acted_at', from);
+  if (to)   q = q.lte('acted_at', to + 'T23:59:59');
 
   const { data, error } = await fetchAll(q);
   if (error) throw error;
 
-  let rows = data || [];
-  // Client-side station filter since station is nested two levels deep
-  if (stationIds && stationIds.length > 0) {
-    // We can't server-side filter here; all data is returned and approval logs are few
-    // so this is acceptable
-  }
+  // The station is two tables away, so it is filtered here
+  const rows = (data || []).filter(r => !stationIds || stationIds.includes(r.consumable_requests?.station_id));
 
   return rows.map(r => {
     const req = r.consumable_requests || {};
     return {
-      'Date':           formatDate(r.created_at),
+      'Date':           formatDate(r.acted_at),
       'Action':         r.action || '—',
       'Station':        req.stations?.code || '—',
       'Station Name':   req.stations?.name || '—',
@@ -473,23 +484,92 @@ export async function fetchVerificationsData(supabase, stationIds, from, to) {
  * @param {Object} sheets   — { 'Sheet Name': [rowObjects] }
  * @param {string} fileName — e.g. 'Metro_HK_Recovery_July2026.xlsx'
  */
-export function generateAndDownloadXlsx(sheets, fileName) {
-  const wb = XLSX.utils.book_new();
-  Object.entries(sheets).forEach(([name, rows]) => {
-    let ws;
-    if (!rows || rows.length === 0) {
-      ws = XLSX.utils.aoa_to_sheet([['No data found for this sheet and selected scope.']]);
-    } else {
-      ws = XLSX.utils.json_to_sheet(rows);
-      // Auto-size columns
-      const colWidths = Object.keys(rows[0]).map(key => ({
-        wch: Math.max(key.length, ...rows.slice(0, 200).map(r => String(r[key] ?? '').length)) + 2,
-      }));
-      ws['!cols'] = colWidths;
-    }
-    XLSX.utils.book_append_sheet(wb, ws, name.substring(0, 31));
+export async function generateAndDownloadXlsx(sheets, fileName) {
+  const TEXT_KEYS = ['Emp ID', 'Invoice No'];
+  const toCell = (key, value) => {
+    const isNumber = !TEXT_KEYS.includes(key) && value !== '' && value !== null && /^-?\d+(\.\d+)?$/.test(String(value));
+    return { v: isNumber ? Number(value) : value, s: isNumber ? 'number' : 'text' };
+  };
+  const blob = await buildXlsx(Object.entries(sheets).map(([name, rows]) => {
+    if (!rows?.length) return { name, rows: [[{ v: 'No entries for this sheet and selected scope.', s: 'note' }]] };
+    const keys = Object.keys(rows[0]);
+    return {
+      name, freeze: 'A2',
+      columns: keys.map(key => Math.min(60, Math.max(key.length, ...rows.slice(0, 200).map(r => String(r[key] ?? '').length)) + 3)),
+      rows: [keys.map(key => ({ v: key, s: 'head' })), ...rows.map(row => keys.map(key => toCell(key, row[key])))],
+    };
+  }));
+  downloadBlob(blob, fileName);
+  return Math.round(blob.size / 1024);
+}
+
+// ─── Monthly sheets (same layout as the Google Sheets used before the portal) ─
+
+/** First full month kept in the portal */
+export const FIRST_MONTH = '2026-07';
+
+export function monthsUntil(lastMonth) {
+  const months = [];
+  for (let [year, month] = FIRST_MONTH.split('-').map(Number); ; month === 12 ? (year += 1, month = 1) : (month += 1)) {
+    const label = `${year}-${String(month).padStart(2, '0')}`;
+    if (label > lastMonth) return months;
+    months.push(label);
+  }
+}
+
+/** Everything needed for the monthly sheets from this month on. Fails if any part cannot be loaded. */
+export async function fetchBookData(supabase, fromMonth) {
+  const from = `${fromMonth}-01`;
+  const queries = {
+    items: [supabase.from('inventory_items').select('id, name, unit, category, is_active, rate_master(brand, supplier, tender_year, base_rate, gst_percent, unit_rate, nos_per_kg)')],
+    stations: [supabase.from('stations').select('id, code, name')],
+    stock: [supabase.from('station_inventory').select('id, station_id, item_id, current_stock, quantity_in_use, quantity_damaged, quantity_disposed')],
+    received: [supabase.from('stock_received').select('id, station_id, item_id, quantity, received_date, supplier, source_station_id, invoice_number, remarks, created_at, users_profile(full_name)').gte('received_date', from)],
+    consumed: [supabase.from('consumption_logs').select('id, station_id, item_id, quantity_used, consumption_date, remarks, created_at, users_profile(full_name)').gte('consumption_date', from)],
+    requests: [supabase.from('consumable_requests').select('id, station_id, item_id, quantity, unit_rate, estimated_cost, status, reason, image_url, created_at, users_profile(full_name)')],
+    approvals: [supabase.from('request_approvals').select('id, request_id, action, comments, acted_at').order('acted_at')],
+    lifecycle: [supabase.from('asset_lifecycle_logs').select('id, station_id, item_id, quantity, from_status, to_status, remarks, transition_date, created_at, users_profile(full_name)')],
+    verifications: [supabase.from('stock_verifications').select('id, station_id, verifier_name, emp_id, verification_month, verification_period, completed_at').gte('verification_month', fromMonth)],
+    bills: [supabase.from('monthly_bills').select('id, bill_month, version')],
+    billItems: [supabase.from('monthly_bill_items').select('bill_id, item_id, unit_rate, base_rate, gst_percent, nos_per_kg'), ['bill_id', 'item_id']],
+  };
+  const names = Object.keys(queries);
+  const results = await Promise.all(names.map((name) => fetchAll(...queries[name])));
+  const data = {};
+  results.forEach(({ data: rows, error }, i) => {
+    if (error) throw new Error(`${names[i]}: ${error.message}`);
+    data[names[i]] = rows;
   });
-  XLSX.writeFile(wb, fileName);
+  // A finalised month keeps the rates it was finalised with
+  data.savedRates = {};
+  [...data.bills].sort((a, b) => a.version - b.version).forEach((bill) => {
+    data.savedRates[bill.bill_month.slice(0, 7)] = data.billItems.filter((row) => row.bill_id === bill.id);
+  });
+  return data;
+}
+
+/** @param {'consumption'|'stock'} kind */
+export async function buildMonthlyBook(data, month, kind, today) {
+  const prepared = prepareMonth(data, month);
+  const isConsumption = kind === 'consumption';
+  return {
+    name: `${isConsumption ? 'KDS Chemical Consumption' : 'HK Stock Details'} ${monthShort(month)}.xlsx`,
+    blob: await buildXlsx(isConsumption ? buildConsumptionBook(prepared) : buildStockBook(prepared, data, today)),
+    total: billTotal(prepared),
+  };
+}
+
+/** Both workbooks of every month in one ZIP */
+export async function buildAllMonthsZip(data, months, today, onProgress) {
+  const zip = new JSZip();
+  for (const month of months) {
+    onProgress?.(month);
+    for (const kind of ['consumption', 'stock']) {
+      const { name, blob } = await buildMonthlyBook(data, month, kind, today);
+      zip.folder(`${month} ${monthShort(month)}`).file(name, await blob.arrayBuffer());
+    }
+  }
+  return zip.generateAsync({ type: 'blob', compression: 'STORE' }); // the workbooks are already compressed
 }
 
 // ─── Section 2: Portal Migration Backup ──────────────────────────────────────
@@ -558,10 +638,7 @@ export async function generateAndDownloadMigrationZip(supabase, onProgress) {
 
   const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
   const ts   = new Date().toISOString().replace(/[:.]/g, '-').substring(0, 19);
-  const url  = URL.createObjectURL(blob);
-  const a    = document.createElement('a');
-  a.href = url; a.download = `metro_portal_backup_${ts}.zip`; a.click();
-  URL.revokeObjectURL(url);
+  downloadBlob(blob, `metro_portal_backup_${ts}.zip`);
 
   return { fileSizeKb: Math.round(blob.size / 1024), totalRecords };
 }
@@ -578,5 +655,5 @@ export async function logExport(supabase, { exportType, stationScope, monthScope
       record_count:  recordCount || 0,
       file_size_kb:  fileSizeKb || 0,
     });
-  } catch (_) { /* non-critical — swallow */ }
+  } catch { /* non-critical — swallow */ }
 }
