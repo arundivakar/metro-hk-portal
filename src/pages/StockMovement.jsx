@@ -502,6 +502,10 @@ export default function StockMovement() {
     { key: 'closing_stock',        label: 'Closing',           render: (v, row) => <strong style={{ color: Number(row.closing_stock_raw) === 0 ? 'var(--color-danger-600)' : 'inherit' }}>{v} {row.unit}</strong> }
   ];
 
+  // Entries after the selected month are loaded too, because closing stock needs them
+  const historyLogs = consumptionLogs.filter(l => l.consumption_date.startsWith(selectedMonth)
+    && (historyItemFilter === 'All' || l.item_id === historyItemFilter));
+
   const historyColumns = [
     { key: 'consumption_date', label: 'Date', sortable: true, render: (v) => formatDate(v) },
     { key: 'item', label: 'Item', render: (_, r) => {
@@ -646,14 +650,14 @@ export default function StockMovement() {
           <CardHeader 
             title="Consumption Logs" 
             icon={<History size={16} />} 
-            subtitle={`${consumptionLogs.filter(l => historyItemFilter === 'All' || l.item_id === historyItemFilter).length} records`} 
+            subtitle={`${historyLogs.length} records`}
           />
           <DataTable
             columns={historyColumns}
-            data={consumptionLogs.filter(l => historyItemFilter === 'All' || l.item_id === historyItemFilter).sort((a, b) => new Date(b.consumption_date) - new Date(a.consumption_date) || new Date(b.created_at) - new Date(a.created_at)).map(l => ({ ...l, id: l.id }))}
+            data={[...historyLogs].sort((a, b) => new Date(b.consumption_date) - new Date(a.consumption_date) || new Date(b.created_at) - new Date(a.created_at)).map(l => ({ ...l, id: l.id }))}
             isLoading={isLoading}
-            emptyTitle="No consumptions recorded"
-            emptyDesc="Entries will appear here when you log consumption."
+            emptyTitle="No consumption in this month"
+            emptyDesc="Choose another month, or log consumption to see it here."
           />
         </Card>
       )}
