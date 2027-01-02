@@ -260,6 +260,7 @@ export async function fetchCurrentStockData(supabase, stationIds) {
     const dispUnit = getDisplayUnit(dbUnit);
     const current  = toDisplayValue(r.current_stock, dbUnit);
     const minLevel = toDisplayValue(r.inventory_items?.min_stock_level || 0, dbUnit);
+    const isConsumable = r.inventory_items?.category === 'Consumable';
     return {
       'Station':           r.stations?.code || '—',
       'Station Name':      r.stations?.name || '—',
@@ -272,9 +273,9 @@ export async function fetchCurrentStockData(supabase, stationIds) {
       'Current Stock':     dispUnit === 'Nos' ? Math.round(current) : current.toFixed(3),
       'Min Stock Level':   dispUnit === 'Nos' ? Math.round(minLevel) : minLevel.toFixed(3),
       'Status':            current < minLevel ? 'LOW STOCK' : 'OK',
-      'In Use (Assets)':   r.quantity_in_use || 0,
-      'Partially Damaged': r.quantity_damaged || 0,
-      'Disposed':          r.quantity_disposed || 0,
+      'In Use (Assets)':   isConsumable ? (r.quantity_in_use || 0) : '—',
+      'Partially Damaged': isConsumable ? (r.quantity_damaged || 0) : '—',
+      'Disposed':          isConsumable ? (r.quantity_disposed || 0) : '—',
       'Unit Rate (₹)':     r.inventory_items?.rate_master?.unit_rate || 0,
       'Last Updated':      formatDate(r.last_updated),
     };
